@@ -8,3 +8,9 @@ results/maps/
 results/replays/
 # Verktøyfiler som ikke hører til boten
 .github/modernize/
+# Nøkler og tokens (GROCERYBOT_API_KEY) skal aldri i git
+.env
+.env.*
+!.env.example
+*.pem
+*.key
