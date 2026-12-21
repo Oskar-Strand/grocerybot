@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Grocery Bot – dashboard</title>
+<style>
+:root{color-scheme:light;--page:#f6f6f5;--surface:#fff;--ink:#191919;--ink2:#666;--grid:#e7e7e5;--shelf:#dcdcd8;--s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s1soft:#b6d5f8}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#101010;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#2e2e2e;--shelf:#3a3a3a;--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s1soft:#0f4a96}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{max-width:1200px;margin:0 auto;padding:24px 20px 60px}
+h1{font-size:24px;margin:0}h2{font-size:18px;margin:0 0 2px}h3{font-size:14px;margin:0 0 6px}
+p.sub{color:var(--ink2);margin:0 0 14px;max-width:75ch}
+section{background:var(--surface);border-radius:10px;padding:18px 20px;margin-top:16px}
+.bar{position:sticky;top:0;z-index:5;background:var(--page);display:flex;flex-wrap:wrap;gap:14px;padding:12px 0}
+label{font-size:13px;color:var(--ink2);display:flex;flex-direction:column;gap:2px}
+select,button{font:inherit;font-size:14px;color:var(--ink);background:var(--surface);border:1px solid var(--grid);border-radius:6px;padding:5px 9px}
+button{cursor:pointer}button:hover{border-color:var(--ink2)}
+:focus-visible{outline:2px solid var(--s1);outline-offset:2px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:18px;margin-bottom:20px}
+.tile b{display:block;font-size:26px;font-weight:600;line-height:1.2}.tile span{font-size:13px;color:var(--ink2)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:24px}
+.two>*{min-width:0}
+table{border-collapse:collapse;width:100%;font-size:14px}.scroll{overflow-x:auto}
+th{text-align:left;font-weight:500;color:var(--ink2);font-size:13px}th,td{padding:5px 12px 5px 0;border-bottom:1px solid var(--grid)}
+.n{text-align:right;font-variant-numeric:tabular-nums}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--ink2);margin:4px 0 8px}
+.key{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+svg{display:block;width:100%}svg text{fill:var(--ink2);font:12px system-ui,sans-serif}svg text.v{fill:var(--ink)}
+canvas{display:block;width:100%;border-radius:6px}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--surface);font-size:13px;line-height:1.4;padding:6px 9px;border-radius:6px;display:none;z-index:9;white-space:pre-line;max-width:280px}
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}.controls input{flex:1;min-width:160px}
+#clock{font-variant-numeric:tabular-nums;font-size:14px;min-width:235px}
+ol{margin:0;padding-left:20px}ol li{margin:4px 0}
+#message{padding:40px 0}
+</style>
+</head>
+<body>
+<main>
+<h1>Grocery Bot</h1>
+<div id="message">Laster resultater …</div>
+<div id="app" hidden>
+  <div class="bar">
+    <label>Versjon<select id="run"></select></label>
+    <label>Sammenlign med<select id="other"></select></label>
+    <label>Kart<select id="town"></select></label>
+    <label>Seed<select id="seed"></select></label>
+  </div>
+
+  <section><h2>Versjoner</h2><p class="sub" id="compareSub"></p><div id="compare"></div><div class="scroll" id="compareTable"></div></section>
+  <section><h2>Største flaskehalser</h2><p class="sub">Poeng per kamp, alle seeds. Linjer merket «anslag» verdsetter tapt biltid til botens egen snittscore per biltid. Radene kan overlappe.</p><ol id="necks"></ol></section>
+  <section><h2>Score per runde</h2><p class="sub" id="scoreSub"></p><div id="score"></div></section>
+  <section><h2>Effektivitet</h2><p class="sub" id="effSub"></p><div class="tiles" id="tiles"></div>
+    <h3>Hva robotene gjorde, og hvor mange varer de lastet</h3><div class="legend" id="robotLegend"></div><div id="robots"></div></section>
+  <section><h2>Tid per runde</h2><p class="sub">Hvor lenge boten brukte på å svare, over alle seeds. Målt mens flere kamper gikk samtidig, så ekte tid er gjerne litt lavere.</p><div id="time"></div></section>
+  <section><h2>Replay</h2><p class="sub" id="replaySub"></p>
+    <div id="replay" hidden>
+      <div class="controls"><button id="play">▶ Spill av</button><button id="back" aria-label="Ett steg bakover">◀ Steg</button><button id="fwd" aria-label="Ett steg framover">Steg ▶</button>
+        <label style="flex-direction:row;align-items:center;gap:6px">Fart<select id="speed"><option value="1">1 runde/s</option><option value="3" selected>3 runder/s</option><option value="10">10 runder/s</option><option value="30">30 runder/s</option></select></label>
+        <input type="range" id="slider" min="0" value="0" aria-label="Runde"><span id="clock"></span></div>
+      <div class="two"><div><h3>Butikken</h3><canvas id="shop"></canvas><div class="legend" id="shopLegend"></div></div>
+        <div><h3>Byen</h3><canvas id="city"></canvas><div class="legend">Tall er biler, prikker er kundene de skal til. Kart © OpenStreetMap contributors</div></div></div>
+      <div class="two" style="margin-top:14px"><div class="scroll"><h3>Lastebiler</h3><table id="trucks"></table></div><div class="scroll"><h3>Roboter</h3><table id="held"></table></div></div>
+    </div></section>
+  <section><h2>Varmekart</h2><p class="sub">Alle seeds på valgt kart lagt sammen. Grå ruter er hyller.</p><div class="two"><div><h3>Trafikk: ganger en robot var i cellen, per kamp</h3><div id="visits"></div></div><div><h3>Blokkert: runder en robot sto fast, per kamp</h3><div id="stuck"></div></div></div></section>
+</div>
+</main>
+<div id="tip" role="status"></div>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const esc=v=>String(v).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const nf=(v,d=0)=>Number(v).toLocaleString("nb-NO",{minimumFractionDigits:d,maximumFractionDigits:d});
+const pct=(v,d=0)=>nf(100*v,d)+" %";
+const mean=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:0;
+const sd=a=>{if(a.length<2)return 0;const m=mean(a);return Math.sqrt(a.reduce((s,x)=>s+(x-m)**2,0)/(a.length-1))};
+const css=name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const STATUS=[["work","Arbeider","--s1"],["idle","Uten oppgave","--shelf"],["truck","Venter på bil","--s4"],["blocked","Blokkert","--s2"]];
+const TRUCK={docked:"I butikken",driving:"Leverer",returning:"På vei hjem",blocked:"Står fast"};
+const get=async p=>{const r=await fetch("../results/"+p);if(!r.ok)throw Error(p+": "+r.status);return r.json()};
+let runs=[],run,other,town,seed;
+
+/* tooltip */
+const tip=$("tip");
+function showTip(e,text){tip.textContent=text;tip.style.display="block";const w=tip.offsetWidth,h=tip.offsetHeight;
+  tip.style.left=Math.max(4,Math.min(innerWidth-w-8,e.clientX+14))+"px";tip.style.top=(e.clientY+h+24>innerHeight?e.clientY-h-10:e.clientY+16)+"px"}
+document.addEventListener("pointermove",e=>{const t=e.target.closest&&e.target.closest("[data-tip]");if(t)showTip(e,t.dataset.tip);else if(!e.target.closest||!e.target.closest("[data-live]"))tip.style.display="none"});
+
+function ticks(max,n=5){const raw=max/n,p=10**Math.floor(Math.log10(raw||1)),s=[1,2,5,10].find(k=>k*p>=raw)*p,out=[];for(let v=0;v<=max+1e-9;v+=s)out.push(v);return out}
+const of=(r,t=town)=>r.matches.filter(m=>m.town===t);
+const match=r=>r&&r.matches.find(m=>m.town===town&&m.seed===seed);
+
+/* horizontal bars, optional whisker and limit line */
+function bars(el,rows,opt={}){
+  const W=Math.max(320,el.clientWidth),L=Math.min(190,W*.3),R=80,H=34,h=rows.length*H+26;
+  const max=opt.max||Math.max(1,...rows.map(r=>r.value+(r.sd||0)))*1.02,x=v=>L+(W-L-R)*v/max;
+  let s=`<svg viewBox="0 0 ${W} ${h}" height="${h}" role="img" aria-label="${esc(opt.label||"")}">`;
+  for(const t of ticks(max))s+=`<line x1="${x(t)}" x2="${x(t)}" y1="0" y2="${h-22}" stroke="var(--grid)"/><text x="${x(t)}" y="${h-6}" text-anchor="middle">${nf(t)}</text>`;
+  rows.forEach((r,i)=>{const y=i*H+7,w=Math.max(1,x(r.value)-L),q=Math.min(4,w);
+    s+=`<g data-tip="${esc(r.tip)}"><rect x="0" y="${i*H}" width="${W}" height="${H}" fill="transparent"/><text class="v" x="${L-10}" y="${y+14}" text-anchor="end">${esc(r.name)}</text>
+    <path d="M${L} ${y}h${w-q}q${q} 0 ${q} ${q}v${18-2*q}q0 ${q} ${-q} ${q}h${-(w-q)}z" fill="${r.strong===false?"var(--s1soft)":"var(--s1)"}"/>`;
+    if(r.sd)s+=`<path d="M${x(Math.max(0,r.value-r.sd))} ${y+9}H${x(r.value+r.sd)}M${x(Math.max(0,r.value-r.sd))} ${y+5}v8M${x(r.value+r.sd)} ${y+5}v8" stroke="var(--ink)" stroke-width="1.5" fill="none"/>`;
+    s+=`<text class="v" x="${x(r.value+(r.sd||0))+8}" y="${y+14}">${esc(r.text)}</text></g>`});
+  if(opt.limit)s+=`<line x1="${x(opt.limit)}" x2="${x(opt.limit)}" y1="0" y2="${h-22}" stroke="var(--ink2)" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${x(opt.limit)-6}" y="12" text-anchor="end">Grense ${nf(opt.limit)} ms</text>`;
+  el.innerHTML=s+"</svg>"}
+
+function lines(el,series){
+  const W=Math.max(320,el.clientWidth),H=280,L=54,R=14,T=10,B=36,n=Math.max(...series.map(s=>s.values.length));
+  const max=Math.max(1,...series.flatMap(s=>s.values))*1.05,min=Math.min(0,...series.flatMap(s=>s.values));
+  const x=i=>L+(W-L-R)*i/(n-1||1),y=v=>H-B-(H-T-B)*(v-min)/(max-min);
+  let s=series.length>1?`<div class="legend">${series.map(q=>`<span><i class="key" style="background:var(${q.color})"></i>${esc(q.name)}</span>`).join("")}</div>`:"";
+  s+=`<svg data-live viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Akkumulert score per runde">`;
+  for(const t of ticks(max))s+=`<line x1="${L}" x2="${W-R}" y1="${y(t)}" y2="${y(t)}" stroke="var(--grid)"/><text x="${L-8}" y="${y(t)+4}" text-anchor="end">${nf(t)}</text>`;
+  for(const t of ticks(n,6))s+=`<text x="${x(Math.min(n-1,t))}" y="${H-B+18}" text-anchor="middle">${t}</text>`;
+  s+=`<text x="${(L+W-R)/2}" y="${H-2}" text-anchor="middle">Runde</text>`;
+  for(const q of series)s+=`<path d="M${q.values.map((v,i)=>x(i).toFixed(1)+" "+y(v).toFixed(1)).join("L")}" fill="none" stroke="var(${q.color})" stroke-width="2" stroke-linejoin="round"/>`;
+  el.innerHTML=s+`<line class="cross" y1="${T}" y2="${H-B}" stroke="var(--ink2)" visibility="hidden"/></svg>`;
+  const svg=el.querySelector("svg"),cross=el.querySelector(".cross");
+  svg.onpointermove=e=>{const b=svg.getBoundingClientRect(),i=Math.max(0,Math.min(n-1,Math.round(((e.clientX-b.left)*W/b.width-L)/(W-L-R)*(n-1))));
+    cross.setAttribute("x1",x(i));cross.setAttribute("x2",x(i));cross.setAttribute("visibility","visible");
+    showTip(e,`Runde ${i+1}\n`+series.map(q=>`${q.name}: ${nf(q.values[Math.min(i,q.values.length-1)])}`).join("\n"))};
+  svg.onpointerleave=()=>{cross.setAttribute("visibility","hidden");tip.style.display="none"}}
+
+/* sections */
+function latest(){const m=new Map();for(const r of runs)m.set(r.version,r);return [...m.values()]}
+function drawCompare(){
+  const list=latest().filter(r=>of(r).length);if(!list.some(r=>r.id===run.id))list.push(run);
+  $("compareSub").textContent=`Snittscore på ${town}. Streken viser ett standardavvik mellom seeds. Valgt versjon er uthevet. Bare siste kjøring av hver versjon er med.`;
+  const row=r=>{const s=of(r).map(m=>m.score);return{r,s,avg:mean(s),dev:sd(s)}};
+  const rows=list.map(row);
+  bars($("compare"),rows.map(q=>({name:q.r.version,value:Math.max(0,q.avg),sd:q.dev,text:nf(q.avg),strong:q.r.id===run.id,tip:`${q.r.version}\nSnitt ${nf(q.avg)}, standardavvik ${nf(q.dev)}\n${q.s.length} seeds`})),{label:"Snittscore per versjon"});
+  $("compareTable").innerHTML="<table><tr><th>Versjon</th><th>Kjørt</th><th class=n>Seeds</th><th class=n>Snitt</th><th class=n>Std.avvik</th><th class=n>Mot forrige</th><th class=n>Bedre på</th></tr>"+rows.map((q,i)=>{
+    let d="–",w="–";if(i){const old=new Map(of(rows[i-1].r).filter(m=>m.opponents===q.r.matches[0].opponents).map(m=>[m.seed,m.score])),p=of(q.r).filter(m=>old.has(m.seed)).map(m=>m.score-old.get(m.seed));
+      if(p.length){const a=mean(p);d=(a>0?"+":"")+nf(a);w=`${p.filter(v=>v>0).length} av ${p.length}`}}
+    return `<tr><td>${esc(q.r.version)}</td><td>${esc(new Date(q.r.time).toLocaleString("nb-NO",{dateStyle:"short",timeStyle:"short"}))}</td><td class=n>${q.s.length}</td><td class=n>${nf(q.avg)}</td><td class=n>${nf(q.dev)}</td><td class=n>${d}</td><td class=n>${w}</td></tr>`}).join("")+"</table>"}
+function drawScore(){const a=match(run),b=other&&other.id!==run.id&&match(other);
+  $("scoreSub").textContent=`${run.version}, ${town}, seed ${seed}. Endte på ${nf(a.score)} poeng${b?`, mot ${nf(b.score)} for ${other.version}`:""}.`;
+  const s=[{name:run.version,values:a.series.score,color:"--s1"}];if(b)s.push({name:other.version,values:b.series.score,color:"--s2"});lines($("score"),s)}
+function drawEfficiency(){
+  const m=match(run),o=m.orders,share=k=>m.robot_share[k],someBlocked=mean(m.series.blocked.map(v=>v>0?1:0)),wait=m.series.idle.map((v,i)=>v+m.series.truck[i]+m.series.blocked[i]);
+  $("effSub").textContent=`${run.version}, ${town}, seed ${seed}.`;
+  const t=[[nf(o.delivered),`ordrer fullført av ${nf(o.released)}`],[nf(o.late),"levert for sent"],[nf(m.orders_per_trip,2),"ordrer per tur, maks 5"],
+    [nf(m.wasted.rejected),"avviste handlinger"],[nf(m.wasted.backtrack),"steg rett tilbake"],[nf(mean(wait),1),`roboter i ro i snitt, av ${m.robots.length}`],
+    [pct(someBlocked),"av rundene har en blokkert robot"],[pct(m.truck_share.loading),"av biltiden går til å vente på varer"]];
+  $("tiles").innerHTML=t.map(([v,l])=>`<div class="tile"><b>${v}</b><span>${esc(l)}</span></div>`).join("");
+  $("robotLegend").innerHTML=STATUS.map(([,n,c])=>`<span><i class="key" style="background:var(${c})"></i>${n}</span>`).join("");
+  const el=$("robots"),W=Math.max(320,el.clientWidth),L=62,R=70,H=17,n=m.robots.length;
+  let s=`<svg viewBox="0 0 ${W} ${n*H+18}" height="${n*H+18}" role="img" aria-label="Tidsbruk per robot"><text x="${W}" y="11" text-anchor="end">Varer</text>`;
+  m.robots.forEach((r,i)=>{let x=L;const y=i*H+18,tot=STATUS.reduce((a,[k])=>a+r[k],0);
+    s+=`<g data-tip="${esc(`Robot ${i}\n`+STATUS.map(([k,l])=>`${l}: ${r[k]} runder`).join("\n")+`\nVarer lastet: ${r.delivered}`)}"><rect x="0" y="${y}" width="${W}" height="${H}" fill="transparent"/><text class="v" x="${L-8}" y="${y+12}" text-anchor="end">Robot ${i}</text>`;
+    for(const [k,,c] of STATUS){const w=(W-L-R)*r[k]/tot;if(w>2)s+=`<rect x="${x}" y="${y+2}" width="${w-2}" height="12" rx="2" fill="var(${c})"/>`;x+=w}
+    s+=`<text class="v" x="${W}" y="${y+12}" text-anchor="end">${r.delivered}</text></g>`});
+  el.innerHTML=s+"</svg>"}
+function drawTime(){const ms=of(run),lim=ms[0].time.limit,v=[["Snitt",mean(ms.map(m=>m.time.mean))],["95-persentil",mean(ms.map(m=>m.time.p95))],["Maks",Math.max(...ms.map(m=>m.time.max))]];
+  bars($("time"),v.map(([n,x])=>({name:n,value:x,text:nf(x)+" ms",tip:`${n}: ${nf(x,1)} ms\nGrense: ${nf(lim)} ms`})),{max:Math.max(lim*1.05,v[2][1]*1.05),limit:lim,label:"Svartid mot tidsgrensen"})}
+function drawHeat(){for(const [id,color] of [["visits","--s1"],["stuck","--s2"]]){
+  const ms=of(run),{width:w,height:h}=run.shop.grid,g=Array.from({length:h},(_,y)=>Array.from({length:w},(_,x)=>mean(ms.map(m=>m[id][y][x])))),spawn=run.shop.spawn;
+  const shelf=new Map(run.shop.items.map(i=>[i.position.join(),i.type])),max=Math.max(1e-9,...g.flatMap((r,y)=>r.filter((_,x)=>!(x===spawn[0]&&y===spawn[1]))));
+  let s=`<svg viewBox="0 0 ${w*20} ${h*20}" role="img" aria-label="Varmekart">`;
+  g.forEach((r,y)=>r.forEach((v,x)=>{if(!x||!y||x===w-1||y===h-1)return;const it=shelf.get(x+","+y);
+    s+=`<rect x="${x*20+1}" y="${y*20+1}" width="18" height="18" rx="2" fill="${it?"var(--shelf)":"var(--grid)"}" data-tip="${esc(it?"Hylle: "+it:`Celle ${x}, ${y}${x===spawn[0]&&y===spawn[1]?" (start)":""}\n${nf(v,1)} per kamp`)}"/>`;
+    if(!it&&v)s+=`<rect x="${x*20+1}" y="${y*20+1}" width="18" height="18" rx="2" fill="var(${color})" fill-opacity="${Math.min(1,v/max).toFixed(3)}" pointer-events="none"/>`}));
+  for(const b of run.shop.bays)s+=`<text x="${b.bay[0]*20+10}" y="15" text-anchor="middle">${esc(b.truck)}</text>`;
+  $(id).innerHTML=s+`</svg><div class="legend"><span>0</span><span style="width:120px;height:10px;align-self:center;border-radius:3px;background:linear-gradient(90deg,var(--grid),var(${color}))"></span><span>${nf(max,1)}${id==="visits"?" eller mer (startcellen kan være høyere)":""}</span></div>`}}
+
+/* replay */
+let rep=null,roads=null,pos=0,playing=false,prevTime=0,states=[],loadId=0;
+async function loadReplay(){
+  const id=++loadId;playing=false;$("play").textContent="▶ Spill av";rep=null;$("replay").hidden=true;
+  const m=match(run);
+  if(!m.replay){const have=of(run).filter(x=>x.replay).map(x=>x.seed);$("replaySub").textContent=have.length?`Ingen replay for seed ${seed}. Velg seed ${have.join(" eller ")}.`:"Ingen replay for denne kjøringen. Bruk --replays i benchmark.py.";return}
+  $("replaySub").textContent="Laster replay …";
+  try{const [r,k]=await Promise.all([get(m.replay),get(`maps/${town}.json`)]);if(id!==loadId)return;rep=r;roads=k.lines}
+  catch(e){if(id===loadId)$("replaySub").textContent="Replay-filen mangler på denne maskinen. Kjør benchmark.py på nytt for å lage den.";return}
+  let now={};states=rep.frames.map(f=>now={...now,...f.orders});
+  $("replaySub").textContent=`${run.version}, ${town}, seed ${seed}. Piltastene går ett steg når glidebryteren er valgt.`;
+  $("slider").max=rep.frames.length;$("replay").hidden=false;pos=0;roadLayer=null;drawReplay()}
+function canvas(el,ratio){const w=el.clientWidth,h=w*ratio,d=devicePixelRatio||1;if(el.width!==Math.round(w*d)||el.height!==Math.round(h*d)){el.width=Math.round(w*d);el.height=Math.round(h*d)}el.style.height=h+"px";const c=el.getContext("2d");c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,w,h);return[c,w,h]}
+const frameAt=()=>Math.max(0,Math.min(rep.frames.length-1,Math.ceil(pos)-1));
+function robotAt(i){const f=rep.frames[frameAt()],r=f.robots[i],k=frameAt(),p=k?rep.frames[k-1].robots[i]:[...rep.shop.spawn,...rep.shop.spawn];
+  if(pos<=0)return rep.shop.spawn;const t=pos-k,m=t<.5?[p[2],p[3],r[0],r[1],t*2]:[r[0],r[1],r[2],r[3],t*2-1];return[m[0]+(m[2]-m[0])*m[4],m[1]+(m[3]-m[1])*m[4]]}
+function drawShop(){
+  const {width:gw,height:gh}=rep.shop.grid,[c,w]=canvas($("shop"),gh/gw),u=w/gw,f=rep.frames[frameAt()];
+  c.fillStyle=css("--grid");c.fillRect(0,0,w,u*gh);c.fillStyle=css("--surface");c.fillRect(u,u,w-2*u,(gh-2)*u);
+  c.textAlign="center";c.textBaseline="middle";
+  for(const it of rep.shop.items){const[x,y]=it.position;c.fillStyle=css("--shelf");c.fillRect(x*u+1,y*u+1,u-2,u-2);c.fillStyle=css("--ink");c.font=`${u*.28}px system-ui`;c.fillText(it.type.slice(0,6),x*u+u/2,y*u+u/2,u-3)}
+  rep.shop.bays.forEach((b,i)=>{const t=f.trucks[i],home=t.status==="docked";
+    for(const[x,y]of b.load_cells){c.fillStyle=css("--s3");c.globalAlpha=home?.25:.08;c.fillRect(x*u+1,y*u+1,u-2,u-2);c.globalAlpha=1}
+    c.fillStyle=css("--s3");c.globalAlpha=home?1:.25;c.fillRect((b.bay[0]-1)*u+2,2,3*u-4,u-4);c.globalAlpha=1;c.fillStyle=home?"#191919":css("--ink");c.font=`600 ${u*.5}px system-ui`;c.fillText(home?b.truck:b.truck+" ute",(b.bay[0]+.5)*u,u/2)});
+  f.robots.forEach((r,i)=>{const[x,y]=robotAt(i),cx=(x+.5)*u,cy=(y+.5)*u;
+    c.beginPath();c.arc(cx,cy,u*.4,0,7);c.fillStyle=css(pos?STATUS[r[5]][2]:"--shelf");c.fill();c.lineWidth=1.5;c.strokeStyle=css("--surface");c.stroke();
+    c.fillStyle=pos&&r[5]===0?"#fff":r[5]===1||!pos?css("--ink"):"#191919";c.font=`600 ${u*.38}px system-ui`;c.fillText(i,cx,cy-u*.04);
+    if(pos)for(let k=0;k<r[4].length;k++){c.beginPath();c.arc(cx+(k-1)*u*.2,cy+u*.27,u*.085,0,7);c.fillStyle=css("--ink");c.fill();c.lineWidth=1;c.strokeStyle=css("--surface");c.stroke()}})}
+let roadLayer=null;
+function drawCity(){
+  const el=$("city"),W=el.clientWidth;
+  if(!roadLayer||roadLayer.w!==W){const pts=[rep.home,...Object.values(rep.orders).map(o=>o.at)],xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]),k=Math.cos(ys[0]*Math.PI/180);
+    const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys),H=W*rep.shop.grid.height/rep.shop.grid.width*1.35,s=Math.min((W-50)/((x1-x0)*k||1),(H-50)/(y1-y0||1));
+    const P=([a,b])=>[W/2+(a-(x0+x1)/2)*k*s,H/2-(b-(y0+y1)/2)*s],path=new Path2D();
+    for(const[a,b,c,d]of roads){const p=P([a,b]),q=P([c,d]);path.moveTo(p[0],p[1]);path.lineTo(q[0],q[1])}
+    roadLayer={w:W,ratio:H/W,P,path}}
+  const{P,path,ratio}=roadLayer,[c]=canvas(el,ratio),k=frameAt(),f=rep.frames[k],st=pos?states[k]:{};
+  c.strokeStyle=css("--shelf");c.lineWidth=1;c.stroke(path);
+  const dot=(p,r,col)=>{c.beginPath();c.arc(p[0],p[1],r,0,7);c.fillStyle=col;c.fill();c.lineWidth=2;c.strokeStyle=css("--surface");c.stroke()};
+  for(const t of f.trucks)for(const o of t.cargo)if(pos&&st[o]&&st[o][0]==="delivering")dot(P(rep.orders[o].at),5,css("--s2"));
+  const h=P(rep.home);c.fillStyle=css("--ink");c.fillRect(h[0]-6,h[1]-6,12,12);c.font="600 12px system-ui";c.textAlign="left";c.textBaseline="middle";c.fillText("Butikk",h[0]+10,h[1]+14);
+  c.textAlign="center";f.trucks.forEach((t,i)=>{if(!pos||t.status==="docked")return;const a=k?rep.frames[k-1].trucks[i].at:t.at,z=pos-k,p=P([a[0]+(t.at[0]-a[0])*z,a[1]+(t.at[1]-a[1])*z]);dot(p,10,css("--s1"));c.fillStyle="#fff";c.fillText(i+1,p[0],p[1]+.5)})}
+let shown=-1;
+function drawReplay(){
+  if(!rep)return;drawShop();drawCity();
+  const k=frameAt(),t=Math.ceil(pos),f=rep.frames[k],st=pos?states[k]:{},sec=rep.clock[0]+(rep.clock[1]-rep.clock[0])*t/rep.ticks;
+  $("slider").value=t;$("clock").textContent=`Runde ${t} av ${rep.frames.length} · kl. ${String(Math.floor(sec/3600)).padStart(2,"0")}:${String(Math.floor(sec/60)%60).padStart(2,"0")} · ${nf(t?rep.score[k]:0)} poeng`;
+  if(shown===t&&playing)return;shown=t;
+  $("trucks").innerHTML="<tr><th>Bil</th><th>Status</th><th>Ordrer (lastet av totalt)</th></tr>"+f.trucks.map((x,i)=>{const ids=pos?[...x.cargo,...x.queue]:[];
+    return `<tr><td>t${i+1}</td><td>${pos?TRUCK[x.status]||esc(x.status):"I butikken"}</td><td>${ids.map(o=>{const r=rep.orders[o];return `${esc(r.address)} (${x.cargo.includes(o)?"om bord":(st[o]?st[o][2]:0)+"/"+r.items.length})`}).join(", ")||"–"}</td></tr>`}).join("");
+  const n=f.robots.length,half=Math.ceil(n/2),cell=i=>i<n?`<td>${i}</td><td>${pos?esc(f.robots[i][4].join(", "))||"–":"–"}</td><td>${pos?STATUS[f.robots[i][5]][1]:"–"}</td>`:"<td></td><td></td><td></td>",head="<th>Robot</th><th>Bærer</th><th>Status</th>";
+  $("held").innerHTML=`<tr>${head}${head}</tr>`+Array.from({length:half},(_,i)=>`<tr>${cell(i)}${cell(i+half)}</tr>`).join("")}
+function loop(now){if(!playing||!rep)return;pos=Math.min(rep.frames.length,pos+Math.min(.25,(now-prevTime)/1000)*+$("speed").value);prevTime=now;drawReplay();if(pos>=rep.frames.length)toggle(false);else requestAnimationFrame(loop)}
+function toggle(on){playing=on;$("play").textContent=on?"❚❚ Pause":"▶ Spill av";if(on){if(pos>=rep.frames.length)pos=0;prevTime=performance.now();requestAnimationFrame(loop)}}
+const jump=v=>{toggle(false);pos=Math.max(0,Math.min(rep.frames.length,v));drawReplay()};
+$("play").onclick=()=>toggle(!playing);$("back").onclick=()=>jump(Math.ceil(pos)-1);$("fwd").onclick=()=>jump(Math.floor(pos)+1);$("slider").oninput=e=>jump(+e.target.value);
+$("shopLegend").innerHTML=STATUS.map(([,n,c])=>`<span><i class="key" style="background:var(${c})"></i>${n}</span>`).join("")+"<span>Små prikker: varer roboten bærer</span>";
+
+/* selection */
+const fill=(el,list,value)=>{el.innerHTML=list.map(([v,t])=>`<option value="${esc(v)}">${esc(t)}</option>`).join("");el.value=value};
+function charts(){drawCompare();$("necks").innerHTML=run.bottlenecks.map(b=>`<li><b>ca. ${nf(b.points)} poeng</b> – ${esc(b.text.replace(/(\d)\.(\d)/g,"$1,$2"))}</li>`).join("")||"<li>Ingen tydelige.</li>";drawScore();drawEfficiency();drawTime();drawHeat()}
+function update(){
+  const towns=[...new Set(run.matches.map(m=>m.town))];if(!towns.includes(town))town=towns[0];
+  const seeds=of(run).map(m=>m.seed);if(!seeds.includes(seed))seed=(of(run).find(m=>m.replay)||of(run)[0]).seed;
+  fill($("town"),towns.map(t=>[t,t]),town);fill($("seed"),seeds.map(s=>[s,s+(of(run).find(m=>m.seed===s).replay?" (replay)":"")]),seed);
+  charts();loadReplay()}
+async function start(){
+  let list;
+  try{list=await get("index.json")}catch(e){$("message").textContent="Fant ikke resultatene. Start dashboardet med: python3 serve.py";return}
+  if(!list.length){$("message").textContent="Ingen resultater ennå. Kjør: python3 benchmark.py --name min-versjon";return}
+  runs=await Promise.all(list.map(r=>get(r.file)));
+  const q=new URLSearchParams(location.search);
+  run=runs.find(r=>r.version===q.get("v"))||runs[runs.length-1];other=runs[runs.indexOf(run)-1]||null;
+  const names=runs.map(r=>[r.id,`${r.version} (${new Date(r.time).toLocaleString("nb-NO",{dateStyle:"short",timeStyle:"short"})})`]);
+  fill($("run"),names,run.id);fill($("other"),[["","Ingen"],...names],other?other.id:"");
+  $("message").hidden=true;$("app").hidden=false;
+  $("run").onchange=e=>{run=runs.find(r=>r.id===e.target.value);update()};
+  $("other").onchange=e=>{other=runs.find(r=>r.id===e.target.value)||null;drawScore()};
+  $("town").onchange=e=>{town=e.target.value;update()};$("seed").onchange=e=>{seed=+e.target.value;update()};
+  update();if(q.get("t")){const wait=setInterval(()=>{if(rep){clearInterval(wait);jump(+q.get("t"))}},50)}
+  let timer;addEventListener("resize",()=>{clearTimeout(timer);timer=setTimeout(()=>{charts();roadLayer=null;drawReplay()},150)});
+  matchMedia("(prefers-color-scheme:dark)").addEventListener("change",()=>drawReplay())}
+start().catch(e=>{$("message").hidden=false;$("message").textContent="Noe gikk galt: "+e.message;console.error(e)});
+</script>
+</body>
+</html>
