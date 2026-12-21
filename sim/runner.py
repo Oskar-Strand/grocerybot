@@ -54,12 +54,15 @@ def run_match(bot_class, seed, town="kongsberg", ticks=None, opponents=0, diffic
     series = {k: [] for k in ("score", "ms", "rejected", "backtrack", "idle", "truck", "blocked")}
     robot = [Counter() for _ in range(robots)]
     truck_ticks, reasons = Counter(), Counter()
+    rush_road = Counter()   # truck ticks on the road, in and outside rush hour
+    rush_hours = rules["rush_hours"]
     last_step = [None] * robots
     trips = trip_orders = contested = 0
     frames, seen = [], {}
 
     while not state["finished"]:
         message = json.dumps({**simulation.observe(state, ME, copy=False), "response_ms": rules["response_ms"], "controller": "external"})
+        before_tick = state["tick"]
         began = time.perf_counter()
         actions = bot.actions(json.loads(message))
         json.dumps(actions)
@@ -116,6 +119,7 @@ def run_match(bot_class, seed, town="kongsberg", ticks=None, opponents=0, diffic
                 stuck[cell[1]][cell[0]] += 1
             view.append([*middle, *cell, held[:], STATUSES.index(status)])
 
+        now_rush = any(a <= simulation.clock_at(rules, before_tick) < b for a, b in rush_hours)
         any_open = any(o["status"] == "open" for o in state["orders"].values())
         for old, truck in zip(before["trucks"], player["trucks"]):
             if old["status"] == "docked" and truck["cargo"] and truck["status"] != "docked":
@@ -123,6 +127,7 @@ def run_match(bot_class, seed, town="kongsberg", ticks=None, opponents=0, diffic
                 trip_orders += len(truck["cargo"])
             if truck["status"] != "docked":
                 truck_ticks["road"] += 1
+                rush_road["rush" if now_rush else "other"] += 1
             elif truck["queue"]:
                 truck_ticks["loading"] += 1
             else:
@@ -145,6 +150,10 @@ def run_match(bot_class, seed, town="kongsberg", ticks=None, opponents=0, diffic
     mine = [o for o in orders if o["by"] == ME]
     done = [o for o in mine if o["status"] == "delivered"]
     undelivered = [o for o in mine if o["status"] == "undelivered"]
+    delivered_in = Counter()
+    for o in done:
+        tick_at = o["delivered_at"] / rules["tick_seconds"]
+        delivered_in["rush" if any(a <= simulation.clock_at(rules, tick_at) < b for a, b in rush_hours) else "other"] += 1
     total = robots * rules["ticks"]
     result = {
         "town": town, "seed": seed, "difficulty": difficulty, "ticks": rules["ticks"], "opponents": opponents,
@@ -155,6 +164,8 @@ def run_match(bot_class, seed, town="kongsberg", ticks=None, opponents=0, diffic
         "lost": {"late": sum(o["reward"] - (o["points"] - o["rush_bonus"]) for o in done),
                  "undelivered": sum(o["reward"] + rules["undelivered_penalty"] for o in undelivered),
                  "expired": sum(o["reward"] for o in orders if o["status"] == "expired")},
+        "rush": {"road_ticks": rush_road["rush"], "delivered": delivered_in["rush"],
+                 "other_road_ticks": rush_road["other"], "other_delivered": delivered_in["other"]},
         "trips": trips, "orders_per_trip": round(trip_orders / trips, 3) if trips else 0,
         "truck_share": {k: round(truck_ticks[k] / (rules["trucks_per_player"] * rules["ticks"]), 4) for k in ("road", "loading", "empty_with_orders", "empty")},
         "robot_share": {k: round(sum(r[k] for r in robot) / total, 4) for k in STATUSES},

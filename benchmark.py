@@ -87,6 +87,20 @@ def by_town(run):
     return towns
 
 
+def paired(matches, previous):
+    old = {(m["town"], m["seed"]): m["score"] for m in previous["matches"]}
+    return [m["score"] - old[key] for m in matches if (key := (m["town"], m["seed"])) in old]
+
+
+def rush_time(run):
+    """Truck ticks on the road per delivery, in and outside rush hour."""
+    out = {}
+    for key, road, done in (("rush", "road_ticks", "delivered"), ("other", "other_road_ticks", "other_delivered")):
+        ticks, orders = sum(m["rush"][road] for m in run["matches"] if "rush" in m), sum(m["rush"][done] for m in run["matches"] if "rush" in m)
+        out[key] = ticks / orders if orders else None
+    return out
+
+
 def report(run, previous=None):
     print(f"\n{run['version']}  ({run['time']}, {run['engine']})")
     print(f"{'kart':<12}{'kamper':>7}{'snitt':>9}{'std.avvik':>11}{'levert':>8}{'sene':>6}{'ms snitt/p95/maks':>22}")
@@ -103,13 +117,22 @@ def report(run, previous=None):
     for i, row in enumerate(run["bottlenecks"], 1):
         print(f"  {i}. ~{row['points']}: {row['text']}")
     if previous:
-        old = {(m["town"], m["seed"]): m["score"] for m in previous["matches"]}
-        pairs = [m["score"] - old[key] for m in run["matches"] if (key := (m["town"], m["seed"])) in old]
+        pairs = paired(run["matches"], previous)
         if not pairs:
             print(f"Ingen felles seeds med {previous['version']}.")
             return
         error = stdev(pairs) / len(pairs) ** .5 if len(pairs) > 1 else float("inf")
         verdict = "bedre" if mean(pairs) > 2 * error else "dårligere" if mean(pairs) < -2 * error else "ikke tydelig forskjell"
+        for town, group in by_town(run).items():
+            diff = paired(group, previous)
+            if len(diff) > 1:
+                print(f"  {town:<12}{mean(diff):>+8.0f} ±{2 * stdev(diff) / len(diff) ** .5:.0f}  ({len(diff)} par, bedre på {sum(d > 0 for d in diff)})")
+        a, b = rush_time(run), rush_time(previous)
+        if a["rush"] and b["rush"]:
+            print(f"Kjøretid per levering (runder på veien): rush {a['rush']:.2f} mot {b['rush']:.2f}, ellers {a['other']:.2f} mot {b['other']:.2f} ({run['version']} mot {previous['version']}).")
+        claim = lambda r, f: mean(f(m) for m in r["matches"])
+        print(f"Tapte claim-kappløp per kamp: {claim(run, lambda m: m['wasted']['contested']):.2f} mot {claim(previous, lambda m: m['wasted']['contested']):.2f}. "
+              f"Claimet, men ikke levert: {claim(run, lambda m: m['orders']['undelivered']):.2f} mot {claim(previous, lambda m: m['orders']['undelivered']):.2f}.")
         print(f"Mot {previous['version']} på {len(pairs)} felles seeds: {mean(pairs):+.0f} i snitt (±{2 * error:.0f}), "
               f"bedre på {sum(p > 0 for p in pairs)}. Vurdering: {verdict}.")
 
@@ -124,10 +147,15 @@ def main():
     parser.add_argument("--opponents", type=int, default=0, help="antall referanseboter i samme kamp")
     parser.add_argument("--replays", type=parse_seeds, help="seeds som lagres som replay (standard: den første)")
     parser.add_argument("--compare", help="versjonsnavn å sammenligne med")
+    parser.add_argument("--env", action="append", default=[], metavar="NØKKEL=VERDI", help="miljøvariabel for boten (flagg og parametere), kan gjentas")
+    parser.add_argument("--early-stop", action="store_true", help="stopp etter halvparten av kampene hvis differansen mot --compare er under −2 standardfeil")
     parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     args = parser.parse_args()
-    if not re.fullmatch(r"[\w.-]+", args.name):
-        parser.error("--name kan bare ha bokstaver, tall, punktum, bindestrek og understrek")
+    if not re.fullmatch(r"[A-Za-z0-9_.+-]+", args.name):
+        parser.error("--name kan bare ha ASCII-bokstaver, tall, punktum, pluss, bindestrek og understrek")
+    for item in args.env:
+        key, _, value = item.partition("=")
+        os.environ[key] = value
     from sim.engine import ENGINE_VERSION, require_town
     towns = args.towns.split(",")
     for town in towns:
@@ -139,10 +167,22 @@ def main():
     keep = args.replays or args.seeds[:1]
     jobs = [(args.bot, run_id, town, seed, options, seed in keep) for town in towns for seed in args.seeds]
     began = time.perf_counter()
+    jobs.sort(key=lambda j: (j[3], j[2]))  # seed-major, so every town is in both halves
+    stopped = False
     with ProcessPoolExecutor(min(args.jobs, len(jobs))) as pool:
-        matches = list(pool.map(play, jobs))
+        half = len(jobs) // 2 if args.early_stop and previous else len(jobs)
+        matches = list(pool.map(play, jobs[:half]))
+        if half < len(jobs):
+            pairs = paired(matches, previous)
+            if len(pairs) > 1 and mean(pairs) < -2 * stdev(pairs) / len(pairs) ** .5:
+                stopped = True
+                print(f"Stopper tidlig: etter {len(pairs)} kamper er differansen {mean(pairs):+.0f} (under −2 standardfeil).")
+            else:
+                matches += list(pool.map(play, jobs[half:]))
+    matches.sort(key=lambda m: (m["town"], m["seed"]))
     shop = [m.pop("shop") for m in matches][0]  # the same layout in every town
-    run = {"id": run_id, "version": args.name, "time": now.isoformat(timespec="seconds"), "bot": args.bot, "engine": ENGINE_VERSION,
+    run = {"id": run_id, "version": args.name, "env": dict(i.partition("=")[::2] for i in args.env), "stopped_early": stopped,
+           "base": args.compare, "time": now.isoformat(timespec="seconds"), "bot": args.bot, "engine": ENGINE_VERSION,
            "shop": shop, "matches": matches, "bottlenecks": bottlenecks(matches)}
     write(RESULTS / "runs" / f"{run_id}.json", run)
     from sim.runner import road_lines

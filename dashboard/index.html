@@ -34,6 +34,11 @@ canvas{display:block;width:100%;border-radius:6px}
 #clock{font-variant-numeric:tabular-nums;font-size:14px;min-width:235px}
 ol{margin:0;padding-left:20px}ol li{margin:4px 0}
 #message{padding:40px 0}
+details{border-top:1px solid var(--grid);padding:8px 0}details:first-of-type{border-top:0}
+summary{cursor:pointer;font-weight:600}summary span{font-weight:400;color:var(--ink2);font-size:13px;margin-left:6px}
+.rule{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;padding:6px 0;border-bottom:1px solid var(--grid);font-size:14px}
+.rule:last-child{border-bottom:0}.badge{font-size:12px;color:var(--ink2);white-space:nowrap;align-self:start}
+.badge.ok{color:var(--s3)}.badge.no{color:var(--s2)}.badge.test{color:var(--s4)}
 </style>
 </head>
 <body>
@@ -48,6 +53,7 @@ ol{margin:0;padding-left:20px}ol li{margin:4px 0}
     <label>Seed<select id="seed"></select></label>
   </div>
 
+  <section id="rulesBox"><h2>Regler og instruksjoner</h2><p class="sub" id="rulesSub"></p><div id="rules"></div></section>
   <section id="townsBox"><h2>Alle byer</h2><p class="sub" id="townsSub"></p><div id="towns"></div><div class="scroll" id="townsTable"></div></section>
   <section><h2>Versjoner</h2><p class="sub" id="compareSub"></p><div id="compare"></div><div class="scroll" id="compareTable"></div></section>
   <section><h2>Største flaskehalser</h2><p class="sub">Poeng per kamp, alle seeds. Linjer merket «anslag» verdsetter tapt biltid til botens egen snittscore per biltid. Radene kan overlappe.</p><ol id="necks"></ol></section>
@@ -240,6 +246,14 @@ function update(){
   const seeds=of(run).map(m=>m.seed);if(!seeds.includes(seed))seed=(of(run).find(m=>m.replay)||of(run)[0]).seed;
   fill($("town"),towns.map(t=>[t,townName(t)]),town);fill($("seed"),seeds.map(s=>[s,s+(of(run).find(m=>m.seed===s).replay?" (replay)":"")]),seed);
   charts();loadReplay()}
+async function drawRules(){
+  try{
+    const data=await (await fetch("rules.json")).json();
+    $("rulesSub").textContent=data.note;
+    const cls=s=>/^(i bruk|følges)/.test(s)?"ok":/^(forkastet|ikke bygget)/.test(s)?"no":/test|delvis/.test(s)?"test":"";
+    $("rules").innerHTML=data.parties.map((p,i)=>`<details${i===4?" open":""}><summary>${esc(p.name)}<span>${p.rules.length} punkter</span></summary><p class="sub">${esc(p.about)}</p>${p.rules.map(r=>`<div class="rule"><div>${esc(r.text)}</div><div class="badge ${cls(r.status)}">${esc(r.status)}</div></div>`).join("")}</details>`).join("");
+  }catch(e){$("rulesSub").textContent="Fant ikke dashboard/rules.json.";console.error(e)}
+}
 async function start(){
   let list;
   try{list=await get("index.json")}catch(e){$("message").textContent="Fant ikke resultatene. Start dashboardet med: python3 serve.py";return}
@@ -249,7 +263,7 @@ async function start(){
   run=runs.find(r=>r.version===q.get("v"))||runs[runs.length-1];other=runs[runs.indexOf(run)-1]||null;
   const names=runs.map(r=>[r.id,`${r.version} (${new Date(r.time).toLocaleString("nb-NO",{dateStyle:"short",timeStyle:"short"})})`]);
   fill($("run"),names,run.id);fill($("other"),[["","Ingen"],...names],other?other.id:"");
-  $("message").hidden=true;$("app").hidden=false;
+  $("message").hidden=true;$("app").hidden=false;drawRules();
   $("run").onchange=e=>{run=runs.find(r=>r.id===e.target.value);update()};
   $("other").onchange=e=>{other=runs.find(r=>r.id===e.target.value)||null;drawScore()};
   $("town").onchange=e=>{town=e.target.value;update()};$("seed").onchange=e=>{seed=+e.target.value;update()};

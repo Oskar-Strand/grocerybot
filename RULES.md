@@ -91,3 +91,14 @@ Endrer bare trafikken. Kart, flåte og ordrer er like.
 | nightmare | 20 % | 25 % | 32 % | 30 % | 0,55 | 6 runder |
 
 Fart i rush er standardverdier. Hver by kan ha egne.
+
+## Svar på seks spørsmål
+
+Kontrollert mot `BOT_PROTOCOL.md` og motorkoden (`grocerybot-v2.11`) 21. desember 2026.
+
+1. **Kan en bil bære annet enn varer til claimede ordrer?** Nei. `load` flytter bare varer som en claimet ordre i bilens kø mangler, i køens rekkefølge. Overskudd blir hos roboten. Forhåndsplukk må derfor vente i robotenes hender til en ordre er claimet.
+2. **Kan en bil på vei få nye stopp?** Nei. Stoppene og rekkefølgen ligger fast ved `dispatch`. `route` endrer bare veien til neste stopp. `claim` er lov mens bilen er parkert eller på vei hjem (`return`), men de ordrene hører til neste tur. `return` midt i en tur sender lasten tilbake i køen.
+3. **Når starter fristen?** `deadline_tick` er `null` til første claim, men verdien regnes fra **utgivelsen**: `utgitt + 8 + 30 + 3 × varer + ceil(meter / (allowance_kmh / 3,6) / 20)`. Når du claimer, endrer ikke fristen seg. Tidlig claim gir altså ikke senere frist, men sen claim stjeler tid. `unassign` nullstiller den ikke. Avstanden regnes fra den som claimet først sin butikk. `allowance_kmh` er 15,2 i Oslo og 16 i Kongsberg, og står i `rules`.
+4. **`road_type` og fart:** Ja til begge. Hver kant er `[fra, til, meter, fartsgrense_kmh, road_type]`. Typene er `trunk`, `primary`, `secondary`, `tertiary`, `unclassified`, `residential`, `living_street`, `service`, samt `trunk_link`, `primary_link`, `secondary_link`, `tertiary_link` og `road` (Oslo, 9 kanter). Fartsgrensene går fra 5 til 80 km/t og varierer mellom byene. Bilfarten er `min(grense, 80) / (kalibrering × 1,15)`. Lyskryss, gangfelt og stoppskilt (`signals`, `crossings`, `stops`) gir ventetid.
+5. **Tick til klokkeslett:** `klokke = 06:00 + 17 t × tick / 600`, altså 102 klokkesekunder per tick. Rush 07–09 er tick 36–105, og rush 15–17 er tick 318–388 (slutten er ekskludert). Bonusen avgjøres av klokken i det bilen kommer fram, ikke av når den kjørte.
+6. **Er ordrenes varer kjent før claim?** Ja. Åpne ordrer viser `items_required`, `reward`, `drive_metres`, `drive_seconds`, adresse og node. Motstanderes claims, last og ruter er skjult.
