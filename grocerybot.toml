@@ -1,0 +1,6 @@
+schema_version = 1
+
+# grocerybot v2: the program that plays your seat. It reads one JSON message
+# per line on stdin and answers each state with {"tick": N, "actions": [...]}. See BOT_PROTOCOL.md.
+[grocerybot]
+command = ["python3", "-u", "ai.py"]

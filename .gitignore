@@ -1,0 +1,10 @@
+.grocerybot-v2/
+__pycache__/
+.DS_Store
+*.part
+# Lages av benchmark.py
+results/index.json
+results/maps/
+results/replays/
+# Verktøyfiler som ikke hører til boten
+.github/modernize/
