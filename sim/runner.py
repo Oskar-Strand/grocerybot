@@ -35,8 +35,8 @@ def percentile(values, share):
     return ordered[min(len(ordered) - 1, int(share * len(ordered)))] if ordered else 0
 
 
-def run_match(bot_class, seed, town="kongsberg", ticks=None, opponents=0, difficulty="medium", record=False):
-    """Play one match. Returns (result, replay or None)."""
+def run_match(bot_class, seed, town="kongsberg", ticks=None, opponents=0, difficulty="medium", record=False, rival_class=None):
+    """Play one match. Returns (result, replay or None). Rivals are the engine's reference bots, or copies of `rival_class` (self-play)."""
     engine.require_town(town)
     players = [{"id": ME, "name": "You"}] + [{"id": f"rival{i}", "name": f"Reference {i}"} for i in range(1, opponents + 1)]
     state = simulation.create_match(seed=seed, players=players, difficulty=difficulty, ticks=ticks, town=town)
@@ -45,7 +45,10 @@ def run_match(bot_class, seed, town="kongsberg", ticks=None, opponents=0, diffic
     began = time.perf_counter()
     bot = bot_class(start)
     init_ms = (time.perf_counter() - began) * 1000
-    rivals = {p["id"]: engine.bots.ReferenceBot(simulation.match_start(state, p["id"])) for p in players[1:]}
+    if rival_class:
+        rivals = {p["id"]: rival_class(json.loads(json.dumps(simulation.match_start(state, p["id"])))) for p in players[1:]}
+    else:
+        rivals = {p["id"]: engine.bots.ReferenceBot(simulation.match_start(state, p["id"])) for p in players[1:]}
 
     robots = rules["bots_per_player"]
     width, height = shop["grid"]["width"], shop["grid"]["height"]
@@ -69,7 +72,10 @@ def run_match(bot_class, seed, town="kongsberg", ticks=None, opponents=0, diffic
         ms = (time.perf_counter() - began) * 1000
         batch = {ME: {"tick": state["tick"], "actions": actions}}
         for pid, rival in rivals.items():
-            batch[pid] = rival.actions(simulation.observe(state, pid, traffic=False))
+            if rival_class:
+                batch[pid] = rival.actions(json.loads(json.dumps({**simulation.observe(state, pid, copy=False), "response_ms": rules["response_ms"], "controller": "external"})))
+            else:
+                batch[pid] = rival.actions(simulation.observe(state, pid, traffic=False))
         before = state["players"][ME]
         state = simulation.step(state, batch)
         player, steps = state["players"][ME], state["shop_steps"][ME]
@@ -166,6 +172,11 @@ def run_match(bot_class, seed, town="kongsberg", ticks=None, opponents=0, diffic
                  "expired": sum(o["reward"] for o in orders if o["status"] == "expired")},
         "rush": {"road_ticks": rush_road["rush"], "delivered": delivered_in["rush"],
                  "other_road_ticks": rush_road["other"], "other_delivered": delivered_in["other"]},
+        "claims": {"latency": round(sum(o["claimed_tick"] - o["released_tick"] for o in mine if o.get("claimed_tick") is not None) / max(1, sum(o.get("claimed_tick") is not None for o in mine)), 2),
+                   "first_claim": min((o["claimed_tick"] for o in mine if o.get("claimed_tick") is not None), default=None),
+                   "first_delivery": round(min((o["delivered_at"] for o in done), default=0) / rules["tick_seconds"], 1),
+                   "km_per_order": round(sum(o["distance"] for o in done) / 1000 / max(1, len(done)), 2),
+                   "mine": len(mine)},
         "trips": trips, "orders_per_trip": round(trip_orders / trips, 3) if trips else 0,
         "truck_share": {k: round(truck_ticks[k] / (rules["trucks_per_player"] * rules["ticks"]), 4) for k in ("road", "loading", "empty_with_orders", "empty")},
         "robot_share": {k: round(sum(r[k] for r in robot) / total, 4) for k in STATUSES},

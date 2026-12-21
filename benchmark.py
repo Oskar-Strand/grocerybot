@@ -37,6 +37,13 @@ def write(path, value):
 def play(job):
     from sim.runner import load_bot, run_match
     bot, run_id, town, seed, options, record = job
+    options = dict(options)
+    if options.pop("self_play", False):
+        # Rivals are the champion: ai.py with every GB_ flag at its default, whatever this run sets.
+        saved = {k: os.environ.pop(k) for k in [k for k in os.environ if k.startswith("GB_")]}
+        rival = load_bot(str(ROOT / "ai.py"))
+        os.environ.update(saved)
+        options["rival_class"] = rival
     result, replay = run_match(load_bot(bot), seed, town, record=record, **options)
     if replay:
         name = f"replays/{run_id}_{town}_{seed}.json"
@@ -146,6 +153,8 @@ def main():
     parser.add_argument("--ticks", type=int)
     parser.add_argument("--opponents", type=int, default=0, help="antall referanseboter i samme kamp")
     parser.add_argument("--replays", type=parse_seeds, help="seeds som lagres som replay (standard: den første)")
+    parser.add_argument("--rivals", choices=("reference", "self"), default="reference", help="motstandere: motorens referanseboter, eller kopier av champion (selvspill)")
+    parser.add_argument("--crowd", type=int, help="antall motstandere per by, men aldri flere enn byen tillater (overstyrer --opponents)")
     parser.add_argument("--compare", help="versjonsnavn å sammenligne med")
     parser.add_argument("--env", action="append", default=[], metavar="NØKKEL=VERDI", help="miljøvariabel for boten (flagg og parametere), kan gjentas")
     parser.add_argument("--early-stop", action="store_true", help="stopp etter halvparten av kampene hvis differansen mot --compare er under −2 standardfeil")
@@ -163,9 +172,14 @@ def main():
     previous = find(args.compare) if args.compare else None
     now = datetime.now().astimezone()
     run_id = f"{now:%Y%m%d-%H%M%S}_{args.name}"
-    options = {"ticks": args.ticks, "opponents": args.opponents}
+    options = {"ticks": args.ticks, "opponents": args.opponents, "self_play": args.rivals == "self"}
     keep = args.replays or args.seeds[:1]
-    jobs = [(args.bot, run_id, town, seed, options, seed in keep) for town in towns for seed in args.seeds]
+    from engine import towns as town_data
+    def options_for(town):
+        if not args.crowd:
+            return options
+        return {**options, "opponents": min(args.crowd, town_data.town_players(town)[1] - 1)}
+    jobs = [(args.bot, run_id, town, seed, options_for(town), seed in keep) for town in towns for seed in args.seeds]
     began = time.perf_counter()
     jobs.sort(key=lambda j: (j[3], j[2]))  # seed-major, so every town is in both halves
     stopped = False
@@ -181,7 +195,7 @@ def main():
                 matches += list(pool.map(play, jobs[half:]))
     matches.sort(key=lambda m: (m["town"], m["seed"]))
     shop = [m.pop("shop") for m in matches][0]  # the same layout in every town
-    run = {"id": run_id, "version": args.name, "env": dict(i.partition("=")[::2] for i in args.env), "stopped_early": stopped,
+    run = {"id": run_id, "version": args.name, "rivals": args.rivals, "opponents": args.opponents, "crowd": args.crowd, "env": dict(i.partition("=")[::2] for i in args.env), "stopped_early": stopped,
            "base": args.compare, "time": now.isoformat(timespec="seconds"), "bot": args.bot, "engine": ENGINE_VERSION,
            "shop": shop, "matches": matches, "bottlenecks": bottlenecks(matches)}
     write(RESULTS / "runs" / f"{run_id}.json", run)

@@ -37,12 +37,12 @@ TRUCK_MAX_KMH = 80
 FAR = 10 ** 6
 
 # Tuning knobs, in ticks unless noted.
-DRIVE_SLACK = 1.2      # real driving time / free-flow time (traffic, lights, crossings)
+DRIVE_SLACK = float(os.environ.get("GB_DRIVE_SLACK", "1.2"))      # real driving time / free-flow time (traffic, lights, crossings)
 PREP_BASE = 10         # picking and loading time for a batch: base + per item
 PREP_PER_ITEM = 0.5
-CLAIM_AHEAD = 20       # a returning truck claims when it is this close to home
+CLAIM_AHEAD = float(os.environ.get("GB_CLAIM_AHEAD", "20"))       # a returning truck claims when it is this close to home
 END_MARGIN = 6         # do not plan deliveries closer than this to the end
-TRIP_COST = 10         # ticks a stop at the shop really costs (loading, queue at the bay); higher means fuller trucks
+TRIP_COST = float(os.environ.get("GB_TRIP_COST", "10"))         # ticks a stop at the shop really costs (loading, queue at the bay); higher means fuller trucks
 POOL = 24              # most promising open orders considered for a batch
 SEEDS = 8              # how many of those a batch may be built around
 # Strategy C: idle robots hold one of each popular product, so a new order loads at once.
@@ -66,8 +66,13 @@ RIVAL_MARGIN = float(os.environ.get("GB_RIVAL_MARGIN", "1"))   # ticks the rival
 # Strategy F (v4): start picking for a truck only when it is this many ticks from docking (GB_JIT=0 gives v3, picking at claim),
 # so robots do not stand at the bay holding items while another truck's items wait.
 JIT = float(os.environ.get("GB_JIT", "14"))
+# Batching: keep adding orders while points per tick of truck time stays above FILL x the best so far (1 = only when it improves).
+FILL = float(os.environ.get("GB_FILL", "1"))
 EWMA = 0.98            # decay of the order-frequency count per new order
 THINK_SECONDS = 0.35   # start no new batch or map search after this long in one tick
+
+
+_TREES = {}  # free-flow search trees shared by every bot in this process that plays the same map (they are identical)
 
 
 class Roads:
@@ -76,6 +81,8 @@ class Roads:
     def __init__(self, data, tick_seconds):
         calibration = data.get("town", {}).get("calibration", {}).get("car_calibration", 1.28)
         self.tick_seconds = tick_seconds
+        edges = data["edges"]
+        self.trees = _TREES.setdefault((len(edges), tuple(edges[0]), tuple(edges[len(edges) // 2]), tuple(edges[-1]), calibration), {})
         self.adj, self.seconds = {}, {}
         for a, b, metres, limit, *_ in data["edges"]:
             speed = min(limit, TRUCK_MAX_KMH) / 3.6 / (calibration * TRUCK_FACTOR)
@@ -95,7 +102,6 @@ class Roads:
         for a, targets in self.adj.items():
             for b, _ in targets:
                 self.back.setdefault(b, []).append(a)
-        self.trees = {}
         self.position = {node: (lat, lon) for node, lat, lon in data["nodes"]}
         self.stop_at = math.inf  # wall-clock time after which no new map search starts
 
@@ -140,11 +146,12 @@ class Roads:
 
     def ticks(self, start, goal):
         """Expected ticks from start to goal."""
-        if start not in self.trees:
+        tree = self.trees.get(start)
+        if tree is None:
             if time.perf_counter() > self.stop_at:
                 return self._guess(start, goal)
-            self.trees[start] = self._tree(start)
-        return self.trees[start].get(goal, FAR) * DRIVE_SLACK / self.tick_seconds
+            tree = self.trees[start] = self._tree(start)
+        return tree.get(goal, FAR) * DRIVE_SLACK / self.tick_seconds
 
     def _guess(self, start, goal):
         """Rough ticks from the straight line: 1.4 x the distance at 25 km/h."""
@@ -299,9 +306,9 @@ class Fleet:
                     break
                 candidate = max(options, key=rate)
                 candidate_rate = rate(candidate)
-                if candidate_rate <= current:
+                if candidate_rate <= current * FILL:
                     break
-                stops, current = candidate, candidate_rate
+                stops, current = candidate, max(current, candidate_rate) if FILL < 1 else candidate_rate
             if current > best_rate:
                 best, best_rate = stops, current
         return best
