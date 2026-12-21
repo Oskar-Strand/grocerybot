@@ -48,6 +48,7 @@ ol{margin:0;padding-left:20px}ol li{margin:4px 0}
     <label>Seed<select id="seed"></select></label>
   </div>
 
+  <section id="townsBox"><h2>Alle byer</h2><p class="sub" id="townsSub"></p><div id="towns"></div><div class="scroll" id="townsTable"></div></section>
   <section><h2>Versjoner</h2><p class="sub" id="compareSub"></p><div id="compare"></div><div class="scroll" id="compareTable"></div></section>
   <section><h2>Største flaskehalser</h2><p class="sub">Poeng per kamp, alle seeds. Linjer merket «anslag» verdsetter tapt biltid til botens egen snittscore per biltid. Radene kan overlappe.</p><ol id="necks"></ol></section>
   <section><h2>Score per runde</h2><p class="sub" id="scoreSub"></p><div id="score"></div></section>
@@ -126,7 +127,7 @@ function lines(el,series){
 function latest(){const m=new Map();for(const r of runs)m.set(r.version,r);return [...m.values()]}
 function drawCompare(){
   const list=latest().filter(r=>of(r).length);if(!list.some(r=>r.id===run.id))list.push(run);
-  $("compareSub").textContent=`Snittscore på ${town}. Streken viser ett standardavvik mellom seeds. Valgt versjon er uthevet. Bare siste kjøring av hver versjon er med.`;
+  $("compareSub").textContent=`Snittscore på ${townName(town)}. Streken viser ett standardavvik mellom seeds. Valgt versjon er uthevet. Bare siste kjøring av hver versjon er med.`;
   const row=r=>{const s=of(r).map(m=>m.score);return{r,s,avg:mean(s),dev:sd(s)}};
   const rows=list.map(row);
   bars($("compare"),rows.map(q=>({name:q.r.version,value:Math.max(0,q.avg),sd:q.dev,text:nf(q.avg),strong:q.r.id===run.id,tip:`${q.r.version}\nSnitt ${nf(q.avg)}, standardavvik ${nf(q.dev)}\n${q.s.length} seeds`})),{label:"Snittscore per versjon"});
@@ -134,12 +135,21 @@ function drawCompare(){
     let d="–",w="–";if(i){const old=new Map(of(rows[i-1].r).filter(m=>m.opponents===q.r.matches[0].opponents).map(m=>[m.seed,m.score])),p=of(q.r).filter(m=>old.has(m.seed)).map(m=>m.score-old.get(m.seed));
       if(p.length){const a=mean(p);d=(a>0?"+":"")+nf(a);w=`${p.filter(v=>v>0).length} av ${p.length}`}}
     return `<tr><td>${esc(q.r.version)}</td><td>${esc(new Date(q.r.time).toLocaleString("nb-NO",{dateStyle:"short",timeStyle:"short"}))}</td><td class=n>${q.s.length}</td><td class=n>${nf(q.avg)}</td><td class=n>${nf(q.dev)}</td><td class=n>${d}</td><td class=n>${w}</td></tr>`}).join("")+"</table>"}
+const townName=t=>({bodo:"Bodø",tromso:"Tromsø"})[t]||t[0].toUpperCase()+t.slice(1);
+function drawTowns(){
+  const names=[...new Set(run.matches.map(m=>m.town))];$("townsBox").hidden=names.length<2;if(names.length<2)return;
+  const rows=names.map(t=>{const ms=[...of(run,t)].sort((a,b)=>a.seed-b.seed),s=ms.map(m=>m.score);return{t,ms,s,avg:mean(s),dev:sd(s)}}).sort((a,b)=>b.avg-a.avg);
+  const seeds=[...new Set(run.matches.map(m=>m.seed))].sort((a,b)=>a-b),all=run.matches.map(m=>m.score);
+  $("townsSub").textContent=`Snittscore per by for ${run.version}, ${seeds.length} seeds i hver. Snitt over alle ${all.length} kampene: ${nf(mean(all))} poeng. Streken viser ett standardavvik.`;
+  bars($("towns"),rows.map(q=>({name:townName(q.t),value:Math.max(0,q.avg),sd:q.dev,text:nf(q.avg),tip:`${townName(q.t)}\nSnitt ${nf(q.avg)}, standardavvik ${nf(q.dev)}`})),{label:"Snittscore per by"});
+  $("townsTable").innerHTML=`<table><tr><th>By</th>${seeds.map(k=>`<th class=n>Seed ${k}</th>`).join("")}<th class=n>Snitt</th><th class=n>Std.avvik</th><th class=n>Levert</th><th class=n>Sene</th></tr>`+rows.map(q=>
+    `<tr><td>${esc(townName(q.t))}</td>${seeds.map(k=>{const m=q.ms.find(x=>x.seed===k);return `<td class=n>${m?nf(m.score):"–"}</td>`}).join("")}<td class=n><b>${nf(q.avg)}</b></td><td class=n>${nf(q.dev)}</td><td class=n>${nf(mean(q.ms.map(m=>m.orders.delivered)),1)}</td><td class=n>${nf(mean(q.ms.map(m=>m.orders.late)),1)}</td></tr>`).join("")+"</table>"}
 function drawScore(){const a=match(run),b=other&&other.id!==run.id&&match(other);
-  $("scoreSub").textContent=`${run.version}, ${town}, seed ${seed}. Endte på ${nf(a.score)} poeng${b?`, mot ${nf(b.score)} for ${other.version}`:""}.`;
+  $("scoreSub").textContent=`${run.version}, ${townName(town)}, seed ${seed}. Endte på ${nf(a.score)} poeng${b?`, mot ${nf(b.score)} for ${other.version}`:""}.`;
   const s=[{name:run.version,values:a.series.score,color:"--s1"}];if(b)s.push({name:other.version,values:b.series.score,color:"--s2"});lines($("score"),s)}
 function drawEfficiency(){
   const m=match(run),o=m.orders,share=k=>m.robot_share[k],someBlocked=mean(m.series.blocked.map(v=>v>0?1:0)),wait=m.series.idle.map((v,i)=>v+m.series.truck[i]+m.series.blocked[i]);
-  $("effSub").textContent=`${run.version}, ${town}, seed ${seed}.`;
+  $("effSub").textContent=`${run.version}, ${townName(town)}, seed ${seed}.`;
   const t=[[nf(o.delivered),`ordrer fullført av ${nf(o.released)}`],[nf(o.late),"levert for sent"],[nf(m.orders_per_trip,2),"ordrer per tur, maks 5"],
     [nf(m.wasted.rejected),"avviste handlinger"],[nf(m.wasted.backtrack),"steg rett tilbake"],[nf(mean(wait),1),`roboter i ro i snitt, av ${m.robots.length}`],
     [pct(someBlocked),"av rundene har en blokkert robot"],[pct(m.truck_share.loading),"av biltiden går til å vente på varer"]];
@@ -174,7 +184,7 @@ async function loadReplay(){
   try{const [r,k]=await Promise.all([get(m.replay),get(`maps/${town}.json`)]);if(id!==loadId)return;rep=r;roads=k.lines}
   catch(e){if(id===loadId)$("replaySub").textContent="Replay-filen mangler på denne maskinen. Kjør benchmark.py på nytt for å lage den.";return}
   let now={};states=rep.frames.map(f=>now={...now,...f.orders});
-  $("replaySub").textContent=`${run.version}, ${town}, seed ${seed}. Piltastene går ett steg når glidebryteren er valgt.`;
+  $("replaySub").textContent=`${run.version}, ${townName(town)}, seed ${seed}. Piltastene går ett steg når glidebryteren er valgt.`;
   $("slider").max=rep.frames.length;$("replay").hidden=false;pos=0;roadLayer=null;drawReplay()}
 function canvas(el,ratio){const w=el.clientWidth,h=w*ratio,d=devicePixelRatio||1;if(el.width!==Math.round(w*d)||el.height!==Math.round(h*d)){el.width=Math.round(w*d);el.height=Math.round(h*d)}el.style.height=h+"px";const c=el.getContext("2d");c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,w,h);return[c,w,h]}
 const frameAt=()=>Math.max(0,Math.min(rep.frames.length-1,Math.ceil(pos)-1));
@@ -224,11 +234,11 @@ $("shopLegend").innerHTML=STATUS.map(([,n,c])=>`<span><i class="key" style="back
 
 /* selection */
 const fill=(el,list,value)=>{el.innerHTML=list.map(([v,t])=>`<option value="${esc(v)}">${esc(t)}</option>`).join("");el.value=value};
-function charts(){drawCompare();$("necks").innerHTML=run.bottlenecks.map(b=>`<li><b>ca. ${nf(b.points)} poeng</b> – ${esc(b.text.replace(/(\d)\.(\d)/g,"$1,$2"))}</li>`).join("")||"<li>Ingen tydelige.</li>";drawScore();drawEfficiency();drawTime();drawHeat()}
+function charts(){drawTowns();drawCompare();$("necks").innerHTML=run.bottlenecks.map(b=>`<li><b>ca. ${nf(b.points)} poeng</b> – ${esc(b.text.replace(/(\d)\.(\d)/g,"$1,$2"))}</li>`).join("")||"<li>Ingen tydelige.</li>";drawScore();drawEfficiency();drawTime();drawHeat()}
 function update(){
   const towns=[...new Set(run.matches.map(m=>m.town))];if(!towns.includes(town))town=towns[0];
   const seeds=of(run).map(m=>m.seed);if(!seeds.includes(seed))seed=(of(run).find(m=>m.replay)||of(run)[0]).seed;
-  fill($("town"),towns.map(t=>[t,t]),town);fill($("seed"),seeds.map(s=>[s,s+(of(run).find(m=>m.seed===s).replay?" (replay)":"")]),seed);
+  fill($("town"),towns.map(t=>[t,townName(t)]),town);fill($("seed"),seeds.map(s=>[s,s+(of(run).find(m=>m.seed===s).replay?" (replay)":"")]),seed);
   charts();loadReplay()}
 async function start(){
   let list;

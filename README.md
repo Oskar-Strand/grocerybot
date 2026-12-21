@@ -30,6 +30,7 @@ Andre byer må lastes ned én gang: `grocerybot practice --town oslo --ticks 1`.
 | `bots/` | Tidligere versjoner, til sammenligning |
 | `sim/` | Lokal simulator som driver den offisielle spillmotoren direkte |
 | `benchmark.py` | Kjører mange seeds parallelt og lagrer i `results/` |
+| `EXPERIMENTS.md` | Endringer som er prøvd, med målt effekt |
 | `dashboard/`, `serve.py` | Dashboard med sammenligning, effektivitet, replay og varmekart |
 
 En bot er en klasse `Bot(match_start)` med `actions(state)`. Simulatoren kaller den direkte.
