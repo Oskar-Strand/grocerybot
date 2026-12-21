@@ -168,6 +168,14 @@
         {
           "text": "Boten kræsjer aldri: ved en feil venter alle roboter den runden, og feilen skrives til stderr.",
           "status": "i bruk"
+        },
+        {
+          "text": "Konfig per by (TOWN_CONFIG, nøkkel = map.town.id). Tom i dag: ingen by har vist en bedre verdi enn standarden.",
+          "status": "i bruk"
+        },
+        {
+          "text": "Benchmark kjører deterministisk (arbeidsgrense i stedet for klokke, GB_DETERMINISTIC=1). Ranked bruker klokkegrensen som sikkerhet.",
+          "status": "i bruk"
         }
       ]
     },

@@ -60,6 +60,9 @@ summary{cursor:pointer;font-weight:600}summary span{font-weight:400;color:var(--
   <section><h2>Score per runde</h2><p class="sub" id="scoreSub"></p><div id="score"></div></section>
   <section><h2>Effektivitet</h2><p class="sub" id="effSub"></p><div class="tiles" id="tiles"></div>
     <h3>Hva robotene gjorde, og hvor mange varer de lastet</h3><div class="legend" id="robotLegend"></div><div id="robots"></div></section>
+  <section><h2>Bilene</h2><p class="sub" id="truckSub"></p>
+    <h3>Hva bilene gjorde, og hvor mange ordrer de leverte</h3><div class="legend" id="truckLegend"></div><div id="truckBars"></div>
+    <h3>Når bilene tapte oss mest poeng</h3><p class="sub">Tapte poeng per 20 runder, delt på årsak. Sene leveringer regnes ved leveringen, utløpte ordrer når de utløp, og ordrer vi tok men aldri leverte ved fristen. Gule felt er rush.</p><div class="legend" id="lossLegend"></div><div id="lossTime"></div></section>
   <section><h2>Tid per runde</h2><p class="sub">Hvor lenge boten brukte på å svare, over alle seeds. Målt mens flere kamper gikk samtidig, så ekte tid er gjerne litt lavere.</p><div id="time"></div></section>
   <section><h2>Replay</h2><p class="sub" id="replaySub"></p>
     <div id="replay" hidden>
@@ -168,6 +171,34 @@ function drawEfficiency(){
     for(const [k,,c] of STATUS){const w=(W-L-R)*r[k]/tot;if(w>2)s+=`<rect x="${x}" y="${y+2}" width="${w-2}" height="12" rx="2" fill="var(${c})"/>`;x+=w}
     s+=`<text class="v" x="${W}" y="${y+12}" text-anchor="end">${r.delivered}</text></g>`});
   el.innerHTML=s+"</svg>"}
+const TRUCKSTATE=[["road","På veien","--s1"],["loading","Venter på plukking og lasting","--s4"],["empty_with_orders","Står tom mens ordrer venter","--s2"],["empty","Står tom, ingen ordrer","--shelf"]];
+const LOSS=[["late","Sene leveringer","--s4"],["expired","Utløpt uten å bli tatt","--shelf"],["undelivered","Tatt, men ikke levert","--s2"]];
+function drawTrucks(){
+  const m=match(run),el=$("truckBars"),el2=$("lossTime");
+  if(!m.trucks){$("truckSub").textContent="Denne kjøringen har ikke bildata. Kjør benchmark.py på nytt for å få dem.";el.innerHTML=el2.innerHTML="";$("truckLegend").innerHTML=$("lossLegend").innerHTML="";return}
+  const tr=m.trucks,trips=tr.reduce((a,t)=>a+t.trips,0);
+  $("truckSub").textContent=`${run.version}, ${townName(town)}, seed ${seed}. ${nf(trips)} turer, ${nf(m.orders_per_trip,2)} ordrer per tur. ${pct(m.truck_share.road)} av biltiden går på veien og ${pct(m.truck_share.loading)} til å vente på plukking og lasting.`;
+  $("truckLegend").innerHTML=TRUCKSTATE.map(([,n,c])=>`<span><i class="key" style="background:var(${c})"></i>${n}</span>`).join("");
+  const W=Math.max(320,el.clientWidth),L=62,R=70,H=22,n=tr.length;
+  let s=`<svg viewBox="0 0 ${W} ${n*H+18}" height="${n*H+18}" role="img" aria-label="Tidsbruk per bil"><text x="${W}" y="11" text-anchor="end">Levert</text>`;
+  tr.forEach((r,i)=>{let x=L;const y=i*H+18,tot=TRUCKSTATE.reduce((a,[k])=>a+r[k],0)||1;
+    s+=`<g data-tip="${esc(`Bil ${i+1}\n`+TRUCKSTATE.map(([k,l])=>`${l}: ${r[k]} runder`).join("\n")+`\nTurer: ${r.trips}\nOrdrer levert: ${r.delivered}\nTapt på sene leveringer: ${nf(r.late_lost)} poeng\nTapt på ikke leverte: ${nf(r.undelivered_lost)} poeng`)}"><rect x="0" y="${y}" width="${W}" height="${H}" fill="transparent"/><text class="v" x="${L-8}" y="${y+14}" text-anchor="end">Bil ${i+1}</text>`;
+    for(const [k,,c] of TRUCKSTATE){const w=(W-L-R)*r[k]/tot;if(w>2)s+=`<rect x="${x}" y="${y+2}" width="${w-2}" height="16" rx="2" fill="var(${c})"/>`;x+=w}
+    s+=`<text class="v" x="${W}" y="${y+14}" text-anchor="end">${r.delivered}</text></g>`});
+  el.innerHTML=s+"</svg>";
+  const t=m.loss_timeline,k=t.late.length,total=LOSS.map(([key])=>t[key].reduce((a,b)=>a+b,0)),worst=Math.max(1,...t.late.map((_,j)=>LOSS.reduce((a,[key])=>a+t[key][j],0)));
+  $("lossLegend").innerHTML=LOSS.map(([,nm,c],j)=>`<span><i class="key" style="background:var(${c})"></i>${nm}: ${nf(total[j])} poeng</span>`).join("");
+  const W2=Math.max(320,el2.clientWidth),Lx=40,H2=150,bw=(W2-Lx)/k,top=Math.ceil(worst/100)*100,y=v=>H2-14-(H2-26)*v/top;
+  const rush=run.rush_ticks||[[36,105],[318,388]];
+  let g=`<svg viewBox="0 0 ${W2} ${H2+14}" height="${H2+14}" role="img" aria-label="Tapte poeng over tid">`;
+  for(const [a,b] of rush)g+=`<rect x="${Lx+a/t.bucket*bw}" y="2" width="${(b-a)/t.bucket*bw}" height="${H2-16}" fill="var(--s4)" fill-opacity=".12"/>`;
+  g+=`<text x="${Lx-6}" y="${y(0)+4}" text-anchor="end">0</text><text x="${Lx-6}" y="${y(top)+4}" text-anchor="end">${nf(top)}</text>`;
+  for(let j=0;j<k;j++){let acc=0;const parts=LOSS.map(([key,nm])=>`${nm}: ${nf(t[key][j])}`).join("\n");
+    g+=`<g data-tip="${esc(`Runde ${j*t.bucket}–${(j+1)*t.bucket-1}\n${parts}`)}"><rect x="${Lx+j*bw}" y="2" width="${bw}" height="${H2-14}" fill="transparent"/>`;
+    for(const [key,,c] of LOSS){const v=t[key][j];if(v>0){g+=`<rect x="${Lx+j*bw+1}" y="${y(acc+v)}" width="${Math.max(1,bw-2)}" height="${y(acc)-y(acc+v)}" fill="var(${c})"/>`;acc+=v}}
+    g+="</g>"}
+  g+=`<text x="${Lx}" y="${H2+10}">0</text><text x="${W2}" y="${H2+10}" text-anchor="end">${k*t.bucket-t.bucket}</text>`;
+  el2.innerHTML=g+"</svg>"}
 function drawTime(){const ms=of(run),lim=ms[0].time.limit,v=[["Snitt",mean(ms.map(m=>m.time.mean))],["95-persentil",mean(ms.map(m=>m.time.p95))],["Maks",Math.max(...ms.map(m=>m.time.max))]];
   bars($("time"),v.map(([n,x])=>({name:n,value:x,text:nf(x)+" ms",tip:`${n}: ${nf(x,1)} ms\nGrense: ${nf(lim)} ms`})),{max:Math.max(lim*1.05,v[2][1]*1.05),limit:lim,label:"Svartid mot tidsgrensen"})}
 function drawHeat(){for(const [id,color] of [["visits","--s1"],["stuck","--s2"]]){
@@ -240,7 +271,7 @@ $("shopLegend").innerHTML=STATUS.map(([,n,c])=>`<span><i class="key" style="back
 
 /* selection */
 const fill=(el,list,value)=>{el.innerHTML=list.map(([v,t])=>`<option value="${esc(v)}">${esc(t)}</option>`).join("");el.value=value};
-function charts(){drawTowns();drawCompare();$("necks").innerHTML=run.bottlenecks.map(b=>`<li><b>ca. ${nf(b.points)} poeng</b> – ${esc(b.text.replace(/(\d)\.(\d)/g,"$1,$2"))}</li>`).join("")||"<li>Ingen tydelige.</li>";drawScore();drawEfficiency();drawTime();drawHeat()}
+function charts(){drawTowns();drawCompare();$("necks").innerHTML=run.bottlenecks.map(b=>`<li><b>ca. ${nf(b.points)} poeng</b> – ${esc(b.text.replace(/(\d)\.(\d)/g,"$1,$2"))}</li>`).join("")||"<li>Ingen tydelige.</li>";drawScore();drawEfficiency();drawTrucks();drawTime();drawHeat()}
 function update(){
   const towns=[...new Set(run.matches.map(m=>m.town))];if(!towns.includes(town))town=towns[0];
   const seeds=of(run).map(m=>m.seed);if(!seeds.includes(seed))seed=(of(run).find(m=>m.replay)||of(run)[0]).seed;

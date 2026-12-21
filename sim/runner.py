@@ -61,6 +61,7 @@ def run_match(bot_class, seed, town="kongsberg", ticks=None, opponents=0, diffic
     rush_hours = rules["rush_hours"]
     last_step = [None] * robots
     trips = trip_orders = contested = 0
+    each = [Counter() for _ in range(rules["trucks_per_player"])]   # per truck: ticks by state, trips
     frames, seen = [], {}
 
     while not state["finished"]:
@@ -127,17 +128,22 @@ def run_match(bot_class, seed, town="kongsberg", ticks=None, opponents=0, diffic
 
         now_rush = any(a <= simulation.clock_at(rules, before_tick) < b for a, b in rush_hours)
         any_open = any(o["status"] == "open" for o in state["orders"].values())
-        for old, truck in zip(before["trucks"], player["trucks"]):
+        for k, (old, truck) in enumerate(zip(before["trucks"], player["trucks"])):
             if old["status"] == "docked" and truck["cargo"] and truck["status"] != "docked":
                 trips += 1
                 trip_orders += len(truck["cargo"])
+                each[k]["trips"] += 1
             if truck["status"] != "docked":
                 truck_ticks["road"] += 1
+                each[k]["road"] += 1
                 rush_road["rush" if now_rush else "other"] += 1
             elif truck["queue"]:
                 truck_ticks["loading"] += 1
+                each[k]["loading"] += 1
             else:
-                truck_ticks["empty_with_orders" if any_open else "empty"] += 1
+                key = "empty_with_orders" if any_open else "empty"
+                truck_ticks[key] += 1
+                each[k][key] += 1
         for key, value in (("score", player["score"]), ("ms", round(ms, 2)), ("rejected", rejected), ("backtrack", backtrack),
                            ("idle", now["idle"]), ("truck", now["truck"]), ("blocked", now["blocked"])):
             series[key].append(value)
@@ -161,6 +167,24 @@ def run_match(bot_class, seed, town="kongsberg", ticks=None, opponents=0, diffic
         tick_at = o["delivered_at"] / rules["tick_seconds"]
         delivered_in["rush" if any(a <= simulation.clock_at(rules, tick_at) < b for a, b in rush_hours) else "other"] += 1
     total = robots * rules["ticks"]
+    # When the points were lost: late deliveries at the delivery tick, expired orders at their expiry, claimed-but-undelivered orders at their deadline.
+    bucket = 20
+    buckets = rules["ticks"] // bucket + 1
+    loss = {"late": [0] * buckets, "expired": [0] * buckets, "undelivered": [0] * buckets}
+    truck_index = {t["id"]: k for k, t in enumerate(player["trucks"])}
+    for o in done:
+        lost = o["reward"] - (o["points"] - o["rush_bonus"])
+        loss["late"][min(buckets - 1, int(o["delivered_at"] / rules["tick_seconds"]) // bucket)] += lost
+        if o.get("truck") in truck_index:
+            each[truck_index[o["truck"]]]["delivered"] += 1
+            each[truck_index[o["truck"]]]["late_lost"] += lost
+    for o in orders:
+        if o["status"] == "expired":
+            loss["expired"][min(buckets - 1, (o.get("expires_tick") or 0) // bucket)] += o["reward"]
+    for o in undelivered:
+        loss["undelivered"][min(buckets - 1, min(o.get("deadline_tick") or rules["ticks"], rules["ticks"]) // bucket)] += o["reward"] + rules["undelivered_penalty"]
+        if o.get("truck") in truck_index:
+            each[truck_index[o["truck"]]]["undelivered_lost"] += o["reward"] + rules["undelivered_penalty"]
     result = {
         "town": town, "seed": seed, "difficulty": difficulty, "ticks": rules["ticks"], "opponents": opponents,
         "score": player["score"],
@@ -177,6 +201,8 @@ def run_match(bot_class, seed, town="kongsberg", ticks=None, opponents=0, diffic
                    "first_delivery": round(min((o["delivered_at"] for o in done), default=0) / rules["tick_seconds"], 1),
                    "km_per_order": round(sum(o["distance"] for o in done) / 1000 / max(1, len(done)), 2),
                    "mine": len(mine)},
+        "trucks": [{k: c[k] for k in ("road", "loading", "empty_with_orders", "empty", "trips", "delivered", "late_lost", "undelivered_lost")} for c in each],
+        "loss_timeline": {"bucket": bucket, **loss},
         "trips": trips, "orders_per_trip": round(trip_orders / trips, 3) if trips else 0,
         "truck_share": {k: round(truck_ticks[k] / (rules["trucks_per_player"] * rules["ticks"]), 4) for k in ("road", "loading", "empty_with_orders", "empty")},
         "robot_share": {k: round(sum(r[k] for r in robot) / total, 4) for k in STATUSES},

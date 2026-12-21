@@ -40,7 +40,8 @@ def play(job):
     options = dict(options)
     if options.pop("self_play", False):
         # Rivals are the champion: ai.py with every GB_ flag at its default, whatever this run sets.
-        saved = {k: os.environ.pop(k) for k in [k for k in os.environ if k.startswith("GB_")]}
+        keep = ("GB_DETERMINISTIC", "GB_TREE_BUDGET", "GB_ROUTE_BUDGET")   # the rivals share the work limits, not the experiment's flags
+        saved = {k: os.environ.pop(k) for k in [k for k in os.environ if k.startswith("GB_") and k not in keep]}
         rival = load_bot(str(ROOT / "ai.py"))
         os.environ.update(saved)
         options["rival_class"] = rival
@@ -157,11 +158,14 @@ def main():
     parser.add_argument("--crowd", type=int, help="antall motstandere per by, men aldri flere enn byen tillater (overstyrer --opponents)")
     parser.add_argument("--compare", help="versjonsnavn å sammenligne med")
     parser.add_argument("--env", action="append", default=[], metavar="NØKKEL=VERDI", help="miljøvariabel for boten (flagg og parametere), kan gjentas")
+    parser.add_argument("--realtime", action="store_true", help="bruk botens klokkebaserte tidsgrense (som i ranked) i stedet for fast arbeidsgrense")
     parser.add_argument("--early-stop", action="store_true", help="stopp etter halvparten av kampene hvis differansen mot --compare er under −2 standardfeil")
     parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     args = parser.parse_args()
     if not re.fullmatch(r"[A-Za-z0-9_.+-]+", args.name):
         parser.error("--name kan bare ha ASCII-bokstaver, tall, punktum, pluss, bindestrek og understrek")
+    if not args.realtime:
+        os.environ.setdefault("GB_DETERMINISTIC", "1")  # reproducible matches: work limits instead of wall-clock limits
     for item in args.env:
         key, _, value = item.partition("=")
         os.environ[key] = value

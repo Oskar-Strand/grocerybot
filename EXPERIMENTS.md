@@ -15,15 +15,46 @@ Snitt i poeng mot en annen versjon på samme seeds, paret per by og seed. ±2 SE
 | v4+B-stoppkost-14 | v4 | TRIP_COST 14 | som over | +98 ±438 | avvist (ikke tydelig) | – |
 | v4+B-fyll-085 | v4 | Batchen fylles selv om raten faller til 85 % | som over | −565 ±538 | avvist | – |
 | v4+A-rivalmodell-m6 | v4 | Hopper over ordrer der en rival er mer enn 6 runder nærmere kunden (GB_RIVAL, margin 6) | 8 byer, seeds 1–2 (16 kamper, stoppet tidlig), selvspill | −930 ±838. Tapte claims 4,6 mot 23,4 per kamp | avvist | – |
+| v4+B-m11-t2 | v4 | Kjøretid 1,1 (M), Trondheim + Bergen | trinn 2: 2 byer, seeds 1–8, 600 runder, selvspill (stoppet etter 8 av 16) | −1 014 ±822 (Bergen −1 489 ±1 287, Trondheim −538 ±945) | avvist | – |
+| v4+B-m13-t2 | v4 | Kjøretid 1,3 | som over | −629 ±558 (Bergen −818 ±611, Trondheim −440 ±992) | avvist | – |
+| v4+D-c10-t2 | v4 | Sentralitetsstraff 1,0 | som over | −1 302 ±441 (Bergen −1 119 ±744, Trondheim −1 485 ±514) | avvist | – |
+| v4+B-stoppkost-14-t2 | v4 | Stoppkost 14 | som over | −879 ±613 (Bergen −1 023 ±966, Trondheim −736 ±875) | avvist | – |
+| v4-det (ny referanse) | v4 | Deterministisk tidsgrense (arbeidsgrense i stedet for klokke) i benchmark. Ranked uendret | 8 byer, seeds 1–4, 32 kamper, selvspill | +70 ±454 mot v4-c3 (samme nivå). Samme kjøring to ganger gir nøyaktig +0 | referanse | – |
+| v4+A-hamstre1-t1 | v4 | Bilen claimer 1 ekstra ordre og holder den ulastet til neste tur | trinn 1: 2 byer, seeds 1–3, 300 runder, selvspill | −1 104 ±256 (bedre på 0 av 6) | avvist | – |
+| v4+A-hamstre2-t1 | v4 | 2 ekstra ordrer | som over | −1 698 ±295 | avvist | – |
+| v4+A-hamstre3-t1 | v4 | 3 ekstra ordrer | som over | −1 757 ±549 | avvist | – |
 | v3+D-sentralitet | v3 | Rutene unngår knutepunkter (betweenness, 24 kilder, styrke 0,3, ×1,5 i rush, ikke nær stoppet) | 8 byer, seeds 1–6, 48 kamper, 2 rivaler | −130 ±199. Rush-kjøretid 14,77 mot 14,42 runder per levering | avvist | – |
 | v3+E-dispatch | v3 | En parkert bil med full last tar med én ekstra ordre og venter på den | Oslo + Bergen, seeds 1–4, 8 kamper per variant, 2 rivaler | +105 ±473 (vent 10), −224 ±675 (vent 6) | pause | – |
 | v3+C-forhandsplukk | v3 | Ledige roboter holder én vare av hver type klar (EWMA-rangert) | Oslo, 200 runder, seeds 1–3, 3 kamper per variant, 2 rivaler | snitt 5 073–5 197 mot 5 616 uten (−419 til −543) | pause | – |
 | v3+A-rivalmodell | v3 | Hopper over åpne ordrer der en rival som kan claime nå er nærmere kunden enn oss (kjøretid fra butikk, margin 1 runde) | 8 byer, seeds 1–3, 24 kamper (stoppet tidlig), 2 rivaler | −4 311 ±1 507. Tapte claims 0,38 mot 4,69 per kamp | avvist | – |
+| v4+P1-parallell | v4 | Varene i en tur grupperes etter nærhet og matches til roboter med Hungarian-algoritmen (GB_P1) | Trinn 1: 2 byer, seeds 1–3, 300 runder (6 par). Trinn 2: seeds 1–8, full lengde (16 par), selvspill | Trinn 1 −196 ±528. Trinn 2 **+8 ±460** (bedre på 10/16). Bil i butikken 18,5 % mot 18,5 % | avvist (ingen effekt) | – |
+| v4+P2-staging | v4 | Ferdige roboter venter 2–4 steg fra lasteplassen og går inn når bilen parkerer (GB_STAGE). Med JIT 22 (GB_JIT=22) | Trinn 1 (6 par), trinn 2 for JIT 22 (16 par) | Trinn 1: −314 ±315 (JIT 14), −218 ±537 (JIT 22). Trinn 2 JIT 22: **−351 ±523** (bedre på 8/16). Bil i butikken 20,6 % mot 18,5 % | avvist | – |
+| v4+P3-prioritet | v4 | Roboter for bilen som står og venter, eller parkerer først, går først i køen (GB_P3) | Trinn 1 (6 par), trinn 2 (16 par) | Trinn 1: −110 ±512. Trinn 2: **+179 ±435** (bedre på 9/16). Bil i butikken 18,2 % mot 18,5 % | pause (ikke tydelig positiv) | – |
+| v4+P4-kort-dispatch | v4 | Bilen drar med de ferdige ordrene når resten ikke har noe lastet (de trekkes tilbake, 5 poeng hver) (GB_P4) | Trinn 1 (6 par) | ±0: utløste aldri | avvist (kan ikke utløses) | – |
 
 **Støygulv:** Botens tidsbudsjett (0,35 s per runde) er klokkebasert, så to kjøringer av samme versjon er ikke identiske
 (29 av 48 kamper ble like). Forskjeller under ca. ±150 poeng samlet kan ikke skilles fra støy.
 
 ## Detaljer
+
+### Plukking: P1–P4 (2026-12-22)
+
+**Måling (16 kamper, 8 byer, selvspill, 752 turer).** Per tur: claim til bilen parkerer 10,6 runder, parkert til siste vare plukket 1,9, siste vare plukket til avgang 10,6, bilen venter totalt 12,5 runder, hvorav 1,0 er ferdig lastet til avgang. 18,0 varer og 3,3 ordrer per tur. Brukte roboter per tur 6,3 (minimum for 3 varer per robot er 6,3), 4,8 jobber samtidig, 0 % av turene har én robot. 9,5 av 20 roboter står uten jobb mens en bil venter. 6,8 steg per vare (3,4 runder). Forutsetningen «trolig én robot per ordre» stemte ikke: varene er allerede fordelt.
+
+**Regler.** `claim` er bare lov mens bilen står parkert eller er på vei hjem (`returning`), ikke mens den leverer. Delvise `dispatch` er lov, men resten av køen blir stående claimet til bilen er tilbake, og `unassign` (5 poeng) er bare lov før noe er lastet.
+
+**Resultat.** Se tabellen. Ingen endring slo v4. P4 utløste aldri, fordi restordrene alltid har varer lastet. Av de 3 900 poengene ble ingenting hentet som kan skilles fra støy (beste: P3 +179 ±435). Ventetiden består i hovedsak av gange til bayen, kø på tre lasteplasser (to bølger med 6 roboter) og 3 runder i motoren.
+
+Koden ligger i `ai.py` bak flaggene `GB_P1`, `GB_STAGE` (med `GB_STAGE_MIN`/`GB_STAGE_MAX`), `GB_P3` og `GB_P4`, alle av som standard. Standard er bevist lik v4 (8 byer, 300 runder, 0 ulike handlinger).
+
+### Slankere ai.py og hva som holder igjen plukkingen (2026-12-21)
+
+**Slanking.** `ai.py` er kuttet fra 804 til 565 linjer. Fjernet er koden for C (forhåndsplukk), D (sentralitet), E (dispatch-timing), A (rivalfilter), hamstring og konfig per by. De ligger uendret i `bots/v4_med_forsok.py`, så flaggene `GB_PREPICK`, `GB_CENTRAL`, `GB_TOPUP`, `GB_RIVAL` og `GB_HOARD` i beskrivelsene under gjelder den filen. Beholdt i `ai.py`: JIT 14, deterministisk modus og miljøvariablene `GB_DRIVE_SLACK`, `GB_CLAIM_AHEAD`, `GB_TRIP_COST`, `GB_FILL`, `GB_JIT`. Bevis for identisk oppførsel: begge filene fikk samme tilstand i 16 hele kamper (8 byer, seeds 1–2, tre rivaler, 9 600 runder), og handlingene var like i hver runde (0 ulike). Enhetstestene går.
+
+**Biler (trinn 2, 16 kamper, selvspill, 699 turer).** Valgt stopprekkefølge er 1,7 % fra optimal, og faktisk kjøretid er 1,18 × fri-flyt. Batching sparer 52 % veitid mot enkeltleveringer. Rute og stopprekkefølge er ikke flaskehalsen.
+
+**Plukking (samme 16 kamper).** En bil står i snitt 13 runder i butikken per tur (19,6 % av biltiden). Fordeling av disse rundene: 38,6 % roboter med varer går til bilen eller venter på lasteplass, 31,9 % roboter går fortsatt til hyllene, 16,0 % alt lastet og motoren bruker 2 runder på selve lastingen (kan ikke fjernes), 8,0 % siste varer lastes, 5,5 % varer uten ledig robot. Ved ankomst er ingen tur ferdig plukket. I snitt er 4,2 av 18 varer ikke plukket, 8,8 ligger i robothender og resten lastes eller mangler robot. Ledige roboter finnes (ca. 10 uten jobb), så problemet er ikke for få roboter, men at plukkingen starter for sent og at ferdige roboter må gå til lasteplassen og vente der. Ikke testet: å la ferdige roboter vente utenfor lasteplassen og starte plukkingen tidligere (neste forsøk, F).
+
 
 ### Måleoppsett
 8 byer × seeds 1–6, 600 runder, `medium`, 2 referanseboter fra motoren (`--opponents 2`). En full måling tar ca. 10–13 minutter på 7 kjerner.
@@ -65,6 +96,43 @@ Forsinkelser koster nesten ingenting (8 runder for sent = −5 prosentpoeng), s�
 **Rivalmodell i selvspill (A, margin 6):** tapte claims falt fra 23,4 til 4,6 per kamp, men scoren falt med 930 ±838 (stoppet etter 16 av 32 kamper). Samme mønster som mot referanseboter: ordrene som hoppes over er mer verdt enn tapte claims koster.
 
 **Fart:** Alle bot-kopier i samme prosess deler nå kartsøkene (identiske poeng for hver runde, 1,2 ganger raskere kamper). Presset maskin (andre programmer) kan koste mer enn det: load var over 17 under noen målinger.
+
+### Parametrisering og parametersveip per by (Trondheim og Bergen)
+**Konfig per by.** `ai.py` har `TOWN_CONFIG` (by-id fra `match_start.map.town.id` til parametre) og `configure()`, som setter slack-margin (`DRIVE_SLACK`), stoppkost, claim-avstand, `FILL`, `JIT`, sentralitet, dispatch-ventetid og rivalmargin. Ukjente byer bruker standardverdiene. En `GB_<NAVN>`-variabel overstyrer alltid. `TOWN_CONFIG` er tom: ingen by har vist en bedre verdi.
+Røyktest (trinn 0): konfigen for Oslo ble brukt, Bergen fikk standardverdiene, ingen feil og svartid p95 47 ms.
+
+**Nøkkeltall per by** (`python3 town_stats.py --run v4-c3`, lagret i `results/town_stats.json`):
+
+| by | noder | kanter | grad | hovedvei | snitt ordreavstand (m) | snitt til butikk (m) | score | leverte | tapte claims | ordrer/tur | kjøreruner/levering |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Kongsberg | 7 831 | 14 680 | 1,87 | 9,7 % | 1 281 | 1 992 | 20 152 | 161,8 | 31,8 | 3,12 | 14,1 |
+| Bergen | 13 158 | 24 796 | 1,88 | 17,0 % | 1 622 | 2 150 | 17 881 | 141,8 | 23,2 | 3,34 | 17,1 |
+| Bodø | 10 029 | 19 277 | 1,92 | 6,1 % | 1 744 | 1 697 | 20 178 | 161,0 | 22,2 | 3,33 | 14,4 |
+| Grimstad | 7 852 | 15 458 | 1,97 | 15,3 % | 1 511 | 1 640 | 19 610 | 152,0 | 20,2 | 3,37 | 15,8 |
+| Molde | 9 370 | 18 787 | 2,01 | 11,9 % | 2 339 | 2 474 | 20 293 | 153,8 | 21,2 | 3,28 | 15,2 |
+| Oslo | 15 063 | 25 225 | 1,67 | 18,0 % | 2 125 | 2 640 | 20 036 | 149,0 | 14,8 | 3,58 | 16,3 |
+| Tromsø | 10 831 | 21 091 | 1,95 | 3,1 % | 2 116 | 2 052 | 19 932 | 154,5 | 32,5 | 3,14 | 15,3 |
+| Trondheim | 13 071 | 25 759 | 1,97 | 8,9 % | 1 562 | 1 834 | 20 676 | 163,5 | 21,5 | 3,41 | 14,5 |
+
+Bergen er vanskeligst (lavest score, lengst kjøretid per levering), Trondheim lettest. Valgt for sveipen: Trondheim og Bergen (størst kontrast).
+
+**Trinn 1 (rask screening, 250 runder, 3 seeds, 6 kamper per variant, selvspill):** ingen variant tydelig dårligere. Bergen var positiv i fire av seks (kjøretid 1,1: +859, 1,3: +635, sentralitet 1,0: +628, stoppkost 14: +552), Trondheim negativ i flere.
+**Trinn 2 (full kamp, seeds 1–8):** alle fire varianter som gikk videre var klart dårligere, også i Bergen (−818 til −1 489), og stoppet tidlig. Trinn 1-signalet for Bergen var altså støy, slik korte kamper ofte er (de viser ikke sluttspill, rushtid og trafikk).
+**Konklusjon:** Beste verdi er den samme i begge byer: dagens standard (M 1,2, stoppkost 10, ingen sentralitet). Ett globalt parametersett beholdes, og ingen by-konfig legges inn. Den endelige sveipen med 15 seeds per by er ikke kjørt, siden ingen kandidat overlevde trinn 2.
+**Ikke testet i trinn 2:** kjøretid 1,0 (Trondheim var −566 i trinn 1, og −622 på 8-bys-testen tidligere) og claim 40.
+
+### Determinisme og støy
+**Determinisme.** Botens tidsgrense (0,35 s per runde) var klokkebasert, så to kjøringer av samme versjon ga ulike kamper. Med `GB_DETERMINISTIC=1` (standard i `benchmark.py`, av med `--realtime`)
+teller grensen arbeid i stedet: 8 nye kartsøk og 10 nye ruter per runde. Hver bot teller sine egne søk, så den delte cachen ikke påvirker spillet. Samme kamp gir identiske poeng for hver runde, selv med annen cache-historikk og tung CPU-last, og
+`v4-det-check` ga nøyaktig +0 mot `v4-det`. Kvaliteten er den samme (+70 ±454 mot v4-c3). Ranked bruker fortsatt klokkegrensen som sikkerhet.
+**Hva som gjenstår av støy.** Standardavviket for forskjellen per kamp-par er 1 100–1 500 poeng (kaotisk divergens: en liten endring gir et helt annet forløp). Å måle mot rivalene i samme kamp (score minus rivalsnitt) hjelper ikke: standardavviket blir høyere (1 471 mot 1 150 for kjøretid 1,0), fordi rivalenes scorer også svinger.
+Med 32 kamper er 2 standardfeil ca. ±450; for å se +200 (1 %) trengs ca. 170 kamper (ca. 45 minutter med dagens fart).
+
+### v4+A-hamstre (avvist, trinn 1)
+Claimer ekstra ordrer (opptil 1–3 per bil som kan claime) og holder dem ulastet i køen til neste tur, uten å plukke varer til dem. Reglene tillater claim bare mens bilen er parkert eller på vei hjem.
+Trinn 1 (2 byer, seeds 1–3, 300 runder): −1 104 til −1 757, bedre på 0 av 6 i alle tre. Med 1 ekstra: 69,0 leveringer mot 74,7, claimet-men-ikke-levert 4,3 mot 0,2 (−720 poeng), ordrer per tur 3,01 mot 3,19.
+Rivalenes score er uendret (9 669 mot 9 597), så hamstringen tok ikke ordrer fra dem på en måte som hjalp oss. Tapet er halvt sluttstraff (ordrer som ble hengende) og halvt færre leveringer fordi ekstra claims tar plass av batchene (maks 5 per bil).
+Ikke gjort: fjerne hengende ordrer med `unassign` (5 poeng) for å fjerne sluttstraffen. Det ville tatt bort halvparten av tapet, men de færre leveringene gjenstår. Bak `GB_HOARD` (0 = av, standard).
 
 ### v3+D-sentralitet (avvist)
 Per by (diff mot v3, ±2 SE): Bergen −238 ±440, Bodø −106 ±365, Grimstad −231 ±964, Kongsberg −192 ±402, Molde −54 ±341, Oslo −168 ±985, Tromsø +124 ±327, Trondheim −177 ±529.
