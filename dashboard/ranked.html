@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Grocery Bot – ranked</title>
+<style>
+:root{color-scheme:light;--page:#f6f6f5;--surface:#fff;--ink:#191919;--ink2:#666;--grid:#e7e7e5;--shelf:#dcdcd8;--s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#8e6bd6;--s6:#d0457c;--s7:#6b8e23;--s8:#8a8a8a;--s1soft:#b6d5f8;--road:#e2e2df}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#101010;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#2e2e2e;--shelf:#3a3a3a;--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#9d7fe0;--s6:#d65a8b;--s7:#86a83a;--s8:#7a7a7a;--s1soft:#0f4a96;--road:#2a2a2a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{max-width:1200px;margin:0 auto;padding:24px 20px 60px}
+h1{font-size:24px;margin:0}h2{font-size:18px;margin:0 0 2px}h3{font-size:14px;margin:0 0 6px}
+p.sub{color:var(--ink2);margin:0 0 14px;max-width:75ch}
+section{background:var(--surface);border-radius:10px;padding:18px 20px;margin-top:16px}
+nav.tabs{display:flex;gap:4px;margin:10px 0 0}nav.tabs a{padding:6px 12px;border-radius:6px;color:var(--ink2);text-decoration:none;font-size:14px}
+nav.tabs a[aria-current]{background:var(--surface);color:var(--ink);font-weight:600}
+select,button{font:inherit;font-size:14px;color:var(--ink);background:var(--surface);border:1px solid var(--grid);border-radius:6px;padding:5px 9px}
+button{cursor:pointer}button:hover{border-color:var(--ink2)}
+:focus-visible{outline:2px solid var(--s1);outline-offset:2px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:18px;margin-bottom:8px}
+.tile b{display:block;font-size:26px;font-weight:600;line-height:1.2}.tile span{font-size:13px;color:var(--ink2)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:24px}.two>*{min-width:0}
+table{border-collapse:collapse;width:100%;font-size:14px}.scroll{overflow-x:auto}
+th{text-align:left;font-weight:500;color:var(--ink2);font-size:13px}th,td{padding:5px 12px 5px 0;border-bottom:1px solid var(--grid)}
+tr.pick{cursor:pointer}tr.pick:hover td{background:var(--page)}tr.on td{font-weight:600}
+.n{text-align:right;font-variant-numeric:tabular-nums}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--ink2);margin:4px 0 8px}
+.key{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+svg{display:block;width:100%}svg text{fill:var(--ink2);font:12px system-ui,sans-serif}
+canvas{display:block;width:100%;border-radius:6px}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--surface);font-size:13px;line-height:1.4;padding:6px 9px;border-radius:6px;display:none;z-index:9;white-space:pre-line;max-width:300px}
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}.controls input{flex:1;min-width:160px}
+#clock{font-variant-numeric:tabular-nums;font-size:14px;min-width:120px}
+ol{margin:0;padding-left:20px}ol li{margin:4px 0}
+#message{padding:40px 0}
+</style>
+</head>
+<body>
+<main>
+<h1>Grocery Bot</h1>
+<nav class="tabs"><a href="index.html">Simulator</a><a href="ranked.html" aria-current="page">Ranked</a></nav>
+<div id="message">Laster ranked-kamper …</div>
+<div id="app" hidden>
+  <section><h2>Kamper</h2><p class="sub" id="matchesSub"></p><div class="scroll"><table id="matches"></table></div></section>
+  <section><h2>Score og rating over tid</h2><p class="sub">Hver prikk er én kamp, i rekkefølge. Rating finnes bare for kamper startet med ./ranked.sh etter at minstekravet til antall kamper er nådd.</p>
+    <div class="two"><div><h3>Vår score</h3><div id="scoreTrend"></div></div><div><h3>Rating etter kampen</h3><div id="ratingTrend"></div></div></div></section>
+  <section><h2 id="matchTitle">Kampen</h2><p class="sub" id="matchSub"></p><div class="tiles" id="tiles"></div>
+    <h3>Tre viktigste funn</h3><ol id="findings"></ol></section>
+  <section><h2>Resultatliste</h2><p class="sub">Rivalenes claims er ikke synlige. En ordre som forsvinner før den utløper er tatt av en rival, og hvem gjettes fra hvilken bil som senere kjører til adressen. «Trukket ved slutten» er nedgangen i score mellom siste runde og sluttresultatet, delt på 50.</p>
+    <div class="scroll"><table id="table"></table></div></section>
+  <section><h2>Ordrebrettet</h2><p class="sub">Hver linje er én ordre, sortert etter når den kom. Grå: åpen. Farget: tatt av spilleren med den fargen, til den ble levert (eller kampen sluttet). Lys rød: utløp. Dra i glideren for å se en runde.</p>
+    <div class="controls"><button id="play">▶ Spill av</button><input type="range" id="slider" min="0" value="0" aria-label="Runde"><span id="clock"></span></div>
+    <div class="legend" id="playerLegend"></div>
+    <div class="two"><div><h3>Alle ordrer</h3><canvas id="board"></canvas></div><div><h3>Kartet: rivalenes bilspor og tapte claims</h3><canvas id="map"></canvas>
+      <div class="legend"><span><i class="key" style="background:var(--ink)"></i>Butikker (vår er størst)</span><span>✕ tapte claims</span><span>○ åpne ordrer</span><span>Spor: siste 30 runder</span></div></div></div>
+    <h3 style="margin-top:14px">Hendelser i runden</h3><div class="scroll"><table id="events"></table></div></section>
+  <section><h2>Rivalmodell</h2><p class="sub" id="modelSub"></p><div class="scroll"><table id="opponents"></table></div></section>
+</div>
+</main>
+<div id="tip" role="status"></div>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const nf=(v,d=0)=>v==null||isNaN(v)?"–":Number(v).toLocaleString("nb-NO",{minimumFractionDigits:d,maximumFractionDigits:d});
+const pct=v=>v==null?"–":nf(100*v)+" %";
+const mean=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:0;
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const get=async p=>{const r=await fetch("../results/ranked/"+p);if(!r.ok)throw Error(p+": "+r.status);return r.json()};
+const tip=$("tip");
+function showTip(e,text){tip.textContent=text;tip.style.display="block";const w=tip.offsetWidth,h=tip.offsetHeight;
+  tip.style.left=Math.max(4,Math.min(innerWidth-w-8,e.clientX+14))+"px";tip.style.top=(e.clientY+h+24>innerHeight?e.clientY-h-10:e.clientY+16)+"px"}
+document.addEventListener("pointermove",e=>{const t=e.target.closest&&e.target.closest("[data-tip]");if(t)showTip(e,t.dataset.tip);else if(!e.target.closest||!e.target.closest("[data-live]"))tip.style.display="none"});
+let index,cur,detail,tick=0,timer=null,colors={};
+const when=stem=>{const m=/^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)/.exec(stem);return m?`${m[3]}.${m[2]} ${m[4]}:${m[5]}`:stem};
+
+function trend(el,points,label){
+  const W=Math.max(300,el.clientWidth),H=200,L=56,R=12,T=10,B=28;
+  if(!points.length){el.innerHTML=`<p class="sub">Ingen data ennå.</p>`;return}
+  const vals=points.map(p=>p.v),min=Math.min(...vals),max=Math.max(...vals),pad=(max-min)*.1||Math.abs(max)*.05||1;
+  const lo=min-pad,hi=max+pad,x=i=>L+(W-L-R)*(points.length<2?.5:i/(points.length-1)),y=v=>T+(H-T-B)*(1-(v-lo)/(hi-lo));
+  let s=`<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${esc(label)}">`;
+  for(let k=0;k<=4;k++){const v=lo+(hi-lo)*k/4;s+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end">${nf(v)}</text>`}
+  if(points.length>1)s+=`<path d="M${points.map((p,i)=>x(i)+" "+y(p.v)).join("L")}" fill="none" stroke="var(--s1)" stroke-width="2"/>`;
+  points.forEach((p,i)=>s+=`<circle data-tip="${esc(p.tip)}" cx="${x(i)}" cy="${y(p.v)}" r="${p.on?6:4}" fill="${p.on?"var(--s2)":"var(--s1)"}"/>`);
+  el.innerHTML=s+"</svg>"}
+
+function drawIndex(){
+  const ms=index.matches;
+  $("matchesSub").textContent=`${ms.length} kamper fra logs/ranked. Klikk en rad for å se kampen.`;
+  $("matches").innerHTML=`<tr><th>Når</th><th>By</th><th class="n">Plass</th><th class="n">Score</th><th class="n">Levert</th><th class="n">I tide</th><th class="n">Tapte claims</th><th class="n">Rating</th><th>Vinner</th></tr>`+
+    ms.map((m,i)=>`<tr class="pick${m===cur?" on":""}" data-i="${i}"><td>${esc(when(m.stem))}</td><td>${esc(m.town)}</td><td class="n">${m.placement??"–"} / ${m.players}</td><td class="n">${nf(m.score)}</td><td class="n">${nf(m.delivered)}</td><td class="n">${nf(m.on_time)}</td><td class="n">${nf(m.lost_claims.count)}</td><td class="n">${m.rating.rating_after!=null?nf(m.rating.rating_after)+(m.rating.delta!=null?` (${m.rating.delta>0?"+":""}${nf(m.rating.delta)})`:""):"–"}</td><td>${esc(m.winner??"")} ${m.winner_score!=null?"("+nf(m.winner_score)+")":""}</td></tr>`).join("");
+  for(const tr of $("matches").querySelectorAll("tr.pick"))tr.onclick=()=>select(ms[+tr.dataset.i]);
+  trend($("scoreTrend"),ms.map(m=>({v:m.score??0,on:m===cur,tip:`${when(m.stem)} ${m.town}\nScore ${nf(m.score)}, plass ${m.placement}`})),"Score per kamp");
+  trend($("ratingTrend"),ms.filter(m=>m.rating.rating_after!=null).map(m=>({v:m.rating.rating_after,on:m===cur,tip:`${when(m.stem)} ${m.town}\nRating ${nf(m.rating.rating_after)}`})),"Rating per kamp");
+  const md=index.rival_model;
+  $("modelSub").textContent=`Over alle kamper: median tid fra en ordre vises til en rival tar den er ${md.latency_median==null?"–":nf(md.latency_median,1)} runder`+
+    (md.latency_quartiles?` (kvartiler ${md.latency_quartiles.map(v=>nf(v,1)).join(" / ")})`:"")+`. ${md.hoarders} av ${md.rival_matches} rivaler i kamper fikk trukket minst 3 ordrer ved slutten. Tabellen viser hver motstander som har vært med, med snitt over kampene.`;
+  const opp=Object.entries(index.trends.opponents).map(([name,rows])=>({name,rows})).sort((a,b)=>b.rows.length-a.rows.length||mean(b.rows.map(r=>r.score||0))-mean(a.rows.map(r=>r.score||0)));
+  const lat=r=>r.rows.map(x=>x.latency).filter(v=>v!=null);
+  $("opponents").innerHTML=`<tr><th>Motstander</th><th class="n">Kamper</th><th class="n">Snittscore</th><th class="n">Snittplass</th><th class="n">Tid til claim</th><th class="n">Andel av brettet</th><th class="n">Ikke levert i sluttspillet</th><th class="n">Trukket ved slutten</th><th class="n">Vi slo dem</th></tr>`+
+    opp.map(o=>`<tr><td>${esc(o.name)}</td><td class="n">${o.rows.length}</td><td class="n">${nf(mean(o.rows.map(r=>r.score||0)))}</td><td class="n">${nf(mean(o.rows.map(r=>r.placement||0)),1)}</td><td class="n">${lat(o).length?nf(mean(lat(o)),1):"–"}</td><td class="n">${pct(mean(o.rows.map(r=>r.share||0)))}</td><td class="n">${nf(mean(o.rows.map(r=>r.endgame_not_delivered||0)),1)}</td><td class="n">${nf(mean(o.rows.map(r=>r.end_penalty_orders||0)),1)}</td><td class="n">${o.rows.filter(r=>(r.us||0)>(r.score||0)).length} / ${o.rows.length}</td></tr>`).join("")}
+
+async function select(m){
+  cur=m;stop();drawIndex();
+  try{detail=await get(m.stem+".json")}catch(e){$("matchSub").textContent="Fant ikke detaljene: "+e.message;return}
+  const s=detail.summary;colors={};
+  const ids=[s.me,...Object.keys(s.rivals)];ids.forEach((id,i)=>colors[id]=css("--s"+(i%8+1)));
+  $("matchTitle").textContent=`${when(s.stem)}: ${s.town}, plass ${s.placement??"–"} av ${s.players}`;
+  $("matchSub").textContent=`${s.ticks} runder logget${s.finished?"":" (kampen ble ikke fullført i loggen)"}. Nær butikken betyr høyst ${index.near_ticks} runder å kjøre. Sluttspillet er de siste ${index.endgame_ticks} rundene.`;
+  const tile=(v,t)=>`<div class="tile"><b>${v}</b><span>${esc(t)}</span></div>`;
+  $("tiles").innerHTML=tile(nf(s.score),"poeng")+tile(nf(s.delivered),`levert, ${nf(s.on_time)} i tide`)+tile(pct(s.orders.our_share),"av alle ordrer var våre")+
+    tile(nf(s.lost_claims.count),`tapte claims (${nf(s.lost_claims.near)} nær butikken)`)+tile(nf(s.orders.expired),"ordrer utløp")+
+    tile(pct(s.trucks.waiting),"av biltiden ventet i butikken")+tile(nf(s.trucks.orders_per_trip,2),"ordrer per tur")+tile(pct(s.robots.wait_share),"av robothandlingene var vent");
+  $("findings").innerHTML=s.findings.map(f=>`<li>${esc(f)}</li>`).join("")||"<li>Ingen funn.</li>";
+  const rows=[[s.me,{name:s.name+" (oss)",placement:s.placement,score:s.score,delivered:s.delivered,on_time:s.on_time}],...Object.entries(s.rivals)].sort((a,b)=>(a[1].placement??99)-(b[1].placement??99));
+  $("table").innerHTML=`<tr><th class="n">Plass</th><th>Spiller</th><th class="n">Score</th><th class="n">Levert</th><th class="n">I tide</th><th class="n">Tid til claim</th><th class="n">Andel av brettet</th><th class="n">Claimet i sluttspillet</th><th class="n">…ikke levert</th><th class="n">Trukket ved slutten</th><th class="n">Biler hjemme</th></tr>`+
+    rows.map(([id,r])=>`<tr><td class="n">${r.placement??"–"}</td><td><i class="key" style="background:${colors[id]}"></i>${esc(r.name)}</td><td class="n">${nf(r.score)}</td><td class="n">${nf(r.delivered)}</td><td class="n">${nf(r.on_time)}</td><td class="n">${r.claim_latency_median!=null?nf(r.claim_latency_median,1):"–"}</td><td class="n">${r.board_share!=null?pct(r.board_share):"–"}</td><td class="n">${nf(r.endgame_claimed)}</td><td class="n">${nf(r.endgame_not_delivered)}</td><td class="n">${r.end_penalty_orders!=null?nf(r.end_penalty_orders,1):"–"}</td><td class="n">${r.idle_share!=null?pct(r.idle_share):"–"}</td></tr>`).join("");
+  $("playerLegend").innerHTML=rows.map(([id,r])=>`<span><i class="key" style="background:${colors[id]}"></i>${esc(r.name)}</span>`).join("")+`<span><i class="key" style="background:var(--shelf)"></i>Åpen</span>`;
+  detail.orders.sort((a,b)=>(a.released??0)-(b.released??0));
+  $("slider").max=s.ticks-1;tick=Math.min(tick,s.ticks-1);$("slider").value=tick;mapLayer=null;draw()}
+
+function canvasFor(c,h){const w=c.clientWidth||600,r=devicePixelRatio||1;c.width=w*r;c.height=h*r;c.style.height=h+"px";const g=c.getContext("2d");g.setTransform(r,0,0,r,0,0);return [g,w,h]}
+function drawBoard(){
+  const os=detail.orders,c=$("board"),[g,w,h]=canvasFor(c,420),T=detail.summary.ticks,L=4,R=4,top=4,bot=18,x=t=>L+(w-L-R)*t/T,rowH=(h-top-bot)/Math.max(1,os.length);
+  g.clearRect(0,0,w,h);g.fillStyle=css("--s4")+"22";for(const t of detail.rush)g.fillRect(x(t),top,Math.max(1,x(1)-x(0)),h-top-bot);
+  os.forEach((o,i)=>{const y=top+i*rowH,hh=Math.max(1,rowH*.8),start=o.released??0,taken=o.outcome==="mine"?o.claimed:o.gone,end=o.outcome==="open_at_end"?T:(taken??o.expires??T);
+    g.fillStyle=css("--shelf");g.fillRect(x(start),y,Math.max(1,x(end)-x(start)),hh);
+    if(o.outcome==="expired"){g.fillStyle=css("--s6")+"55";g.fillRect(x(end),y,Math.max(2,x(end+2)-x(end)),hh)}
+    else if(o.outcome==="mine"||o.outcome==="rival"){g.fillStyle=colors[o.by]||css("--s8");const fin=o.done??T;g.fillRect(x(end),y,Math.max(1,x(fin)-x(end)),hh)}});
+  g.strokeStyle=css("--ink");g.lineWidth=1.5;g.beginPath();g.moveTo(x(tick),top);g.lineTo(x(tick),h-bot);g.stroke();
+  g.fillStyle=css("--ink2");g.font="12px system-ui";for(let t=0;t<=T;t+=100)g.fillText(t,Math.min(w-24,x(t)),h-4)}
+let mapLayer=null,proj=null;
+function drawMap(){
+  const c=$("map"),[g,w,h]=canvasFor(c,420);
+  const pts=detail.roads.length?detail.roads.flatMap(r=>[[r[0],r[1]],[r[2],r[3]]]):detail.orders.map(o=>o.xy).filter(Boolean);
+  if(!pts.length){g.fillStyle=css("--ink2");g.fillText("Ingen kartdata i loggen.",10,20);return}
+  if(!proj){const xs=pts.map(p=>p[0]).sort((a,b)=>a-b),ys=pts.map(p=>p[1]).sort((a,b)=>a-b),q=a=>[a[Math.floor(a.length*.01)],a[Math.floor(a.length*.99)]];
+    const [x0,x1]=q(xs),[y0,y1]=q(ys),k=Math.cos((y0+y1)/2*Math.PI/180),sx=(x1-x0)*k||1e-6,sy=(y1-y0)||1e-6,sc=Math.min((w-10)/sx,(h-10)/sy);
+    proj=p=>[5+(p[0]-x0)*k*sc+((w-10)-sx*sc)/2,h-5-(p[1]-y0)*sc-((h-10)-sy*sc)/2]}
+  if(!mapLayer){mapLayer=document.createElement("canvas");mapLayer.width=c.width;mapLayer.height=c.height;const m=mapLayer.getContext("2d");m.setTransform(devicePixelRatio||1,0,0,devicePixelRatio||1,0,0);
+    m.strokeStyle=css("--road");m.lineWidth=1;m.beginPath();for(const r of detail.roads){const a=proj([r[0],r[1]]),b=proj([r[2],r[3]]);m.moveTo(...a);m.lineTo(...b)}m.stroke()}
+  g.clearRect(0,0,w,h);g.save();g.setTransform(1,0,0,1,0,0);g.drawImage(mapLayer,0,0);g.restore();
+  for(const o of detail.orders){if(!o.xy)continue;const end=o.outcome==="mine"?o.claimed:(o.gone??o.expires??1e9);if((o.released??0)<=tick&&tick<end){const [px,py]=proj(o.xy);g.strokeStyle=css("--ink2");g.lineWidth=1;g.beginPath();g.arc(px,py,3.5,0,7);g.stroke()}}
+  for(const [key,tr] of Object.entries(detail.tracks)){const pid=key.split("/")[0],seg=tr.filter(p=>p[0]<=tick&&p[0]>=tick-30);if(!seg.length)continue;
+    g.strokeStyle=colors[pid]||css("--s8");g.lineWidth=2;g.globalAlpha=.8;g.beginPath();seg.forEach((p,i)=>{const [px,py]=proj([p[1],p[2]]);i?g.lineTo(px,py):g.moveTo(px,py)});g.stroke();g.globalAlpha=1;
+    const last=seg[seg.length-1],[px,py]=proj([last[1],last[2]]);g.fillStyle=colors[pid]||css("--s8");g.beginPath();g.arc(px,py,3,0,7);g.fill()}
+  for(const [pid,xy] of Object.entries(detail.shops)){if(!xy)continue;const [px,py]=proj(xy),r=pid===detail.me?7:5;g.fillStyle=colors[pid]||css("--ink");g.fillRect(px-r,py-r,2*r,2*r);g.strokeStyle=css("--ink");g.lineWidth=1;g.strokeRect(px-r,py-r,2*r,2*r)}
+  g.lineWidth=2;for(const l of detail.lost){if(!l.xy||l.tick>tick)continue;const [px,py]=proj(l.xy),fresh=tick-l.tick<10;g.strokeStyle=fresh?css("--s6"):css("--s6")+"66";g.beginPath();g.moveTo(px-4,py-4);g.lineTo(px+4,py+4);g.moveTo(px+4,py-4);g.lineTo(px-4,py+4);g.stroke()}}
+function drawEvents(){
+  const name=id=>id===detail.me?"Oss":(detail.names[id]||id||"?"),ev=[];
+  for(const o of detail.orders){if(o.released===tick)ev.push([`${o.id} kom`,`${o.items} varer, ${nf(o.reward)} poeng, ${nf(o.dist_home,1)} runder fra oss`]);
+    if(o.outcome==="mine"&&o.claimed===tick)ev.push([`${o.id} tatt av oss`,""]);
+    if(o.outcome==="rival"&&o.gone===tick)ev.push([`${o.id} tatt av ${name(o.by)}`,o.guess==="levert"?"de kjørte dit senere":"gjettet: nærmeste rival"]);
+    if(o.outcome==="expired"&&o.gone===tick)ev.push([`${o.id} utløp`,`${nf(o.reward)} poeng`]);
+    if(o.done===tick)ev.push([`${o.id} levert av ${name(o.by)}`,""])}
+  for(const l of detail.lost)if(l.tick===tick)ev.push([`Tapt claim på ${l.order}`,`${nf(l.dist_home,1)} runder fra oss, vår bil ${l.claimer} (${nf(l.ours,1)} runder), raskeste rival ${name(l.fastest_rival)} (${nf(l.rival_time,1)}), vinner ${name(l.winner)}`]);
+  $("events").innerHTML=ev.length?ev.map(e=>`<tr><td>${esc(e[0])}</td><td>${esc(e[1])}</td></tr>`).join(""):`<tr><td class="sub">Ingenting skjedde med ordrene i denne runden.</td></tr>`}
+function draw(){if(!detail)return;$("clock").textContent=`Runde ${tick} av ${detail.summary.ticks-1}`;drawBoard();drawMap();drawEvents()}
+function stop(){if(timer){clearInterval(timer);timer=null;$("play").textContent="▶ Spill av"}}
+$("slider").oninput=e=>{tick=+e.target.value;draw()};
+$("play").onclick=()=>{if(timer)return stop();$("play").textContent="❚❚ Pause";timer=setInterval(()=>{if(tick>=detail.summary.ticks-1)return stop();tick++;$("slider").value=tick;draw()},120)};
+addEventListener("resize",()=>{mapLayer=null;proj=null;drawIndex();draw()});
+async function start(){
+  try{index=await get("index.json")}catch(e){$("message").textContent="Ingen ranked-analyse ennå. Spill med ./ranked.sh (skriver logs/ranked/), kjør python3 analyze_ranked.py og start dashboardet med python3 serve.py.";return}
+  if(!index.matches.length){$("message").textContent="Ingen ranked-kamper i loggen ennå.";return}
+  $("message").hidden=true;$("app").hidden=false;cur=index.matches[index.matches.length-1];drawIndex();select(cur)}
+start().catch(e=>{$("message").hidden=false;$("message").textContent="Noe gikk galt: "+e.message;console.error(e)});
+</script>
+</body>
+</html>

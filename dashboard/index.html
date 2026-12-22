@@ -38,12 +38,15 @@ details{border-top:1px solid var(--grid);padding:8px 0}details:first-of-type{bor
 summary{cursor:pointer;font-weight:600}summary span{font-weight:400;color:var(--ink2);font-size:13px;margin-left:6px}
 .rule{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;padding:6px 0;border-bottom:1px solid var(--grid);font-size:14px}
 .rule:last-child{border-bottom:0}.badge{font-size:12px;color:var(--ink2);white-space:nowrap;align-self:start}
+nav.tabs{display:flex;gap:4px;margin:10px 0 0}nav.tabs a{padding:6px 12px;border-radius:6px;color:var(--ink2);text-decoration:none;font-size:14px}
+nav.tabs a[aria-current]{background:var(--surface);color:var(--ink);font-weight:600}
 .badge.ok{color:var(--s3)}.badge.no{color:var(--s2)}.badge.test{color:var(--s4)}
 </style>
 </head>
 <body>
 <main>
 <h1>Grocery Bot</h1>
+<nav class="tabs"><a href="index.html" aria-current="page">Simulator</a><a href="ranked.html">Ranked</a></nav>
 <div id="message">Laster resultater …</div>
 <div id="app" hidden>
   <div class="bar">

@@ -38,11 +38,12 @@ def play(job):
     from sim.runner import load_bot, run_match
     bot, run_id, town, seed, options, record = job
     options = dict(options)
+    rival_bot = options.pop("rival_bot", None)
     if options.pop("self_play", False):
-        # Rivals are the champion: ai.py with every GB_ flag at its default, whatever this run sets.
+        # Rivals are a frozen bot (--rival-bot) with every GB_ flag at its default, whatever this run sets.
         keep = ("GB_DETERMINISTIC", "GB_TREE_BUDGET", "GB_ROUTE_BUDGET")   # the rivals share the work limits, not the experiment's flags
         saved = {k: os.environ.pop(k) for k in [k for k in os.environ if k.startswith("GB_") and k not in keep]}
-        rival = load_bot(str(ROOT / "ai.py"))
+        rival = load_bot(str(ROOT / rival_bot))
         os.environ.update(saved)
         options["rival_class"] = rival
     result, replay = run_match(load_bot(bot), seed, town, record=record, **options)
@@ -156,6 +157,7 @@ def main():
     parser.add_argument("--replays", type=parse_seeds, help="seeds som lagres som replay (standard: den første)")
     parser.add_argument("--rivals", choices=("reference", "self"), default="reference", help="motstandere: motorens referanseboter, eller kopier av champion (selvspill)")
     parser.add_argument("--crowd", type=int, help="antall motstandere per by, men aldri flere enn byen tillater (overstyrer --opponents)")
+    parser.add_argument("--rival-bot", default="bots/frozen_v4.py", help="med --rivals self: frossen bot rivalene er kopier av (bots/frozen_v4.py eller bots/frozen_v5b.py)")
     parser.add_argument("--mix-reference", type=int, default=0, help="med --rivals self: så mange av motstanderne er referanseboter, resten kopier av champion (blandet lobby)")
     parser.add_argument("--compare", help="versjonsnavn å sammenligne med")
     parser.add_argument("--env", action="append", default=[], metavar="NØKKEL=VERDI", help="miljøvariabel for boten (flagg og parametere), kan gjentas")
@@ -177,7 +179,9 @@ def main():
     previous = find(args.compare) if args.compare else None
     now = datetime.now().astimezone()
     run_id = f"{now:%Y%m%d-%H%M%S}_{args.name}"
-    options = {"ticks": args.ticks, "opponents": args.opponents, "self_play": args.rivals == "self"}
+    options = {"ticks": args.ticks, "opponents": args.opponents, "self_play": args.rivals == "self", "rival_bot": args.rival_bot}
+    if args.rivals == "self":
+        print(f"Rivaler: {args.mix_reference} referanseboter + resten kopier av {args.rival_bot}", flush=True)
     if args.mix_reference:
         options["reference_rivals"] = args.mix_reference
     keep = args.replays or args.seeds[:1]
@@ -202,7 +206,7 @@ def main():
                 matches += list(pool.map(play, jobs[half:]))
     matches.sort(key=lambda m: (m["town"], m["seed"]))
     shop = [m.pop("shop") for m in matches][0]  # the same layout in every town
-    run = {"id": run_id, "version": args.name, "rivals": args.rivals, "opponents": args.opponents, "crowd": args.crowd, "mix_reference": args.mix_reference, "env": dict(i.partition("=")[::2] for i in args.env), "stopped_early": stopped,
+    run = {"id": run_id, "version": args.name, "rivals": args.rivals, "opponents": args.opponents, "crowd": args.crowd, "mix_reference": args.mix_reference, "rival_bot": args.rival_bot if args.rivals == "self" else None, "env": dict(i.partition("=")[::2] for i in args.env), "stopped_early": stopped,
            "base": args.compare, "time": now.isoformat(timespec="seconds"), "bot": args.bot, "engine": ENGINE_VERSION,
            "shop": shop, "matches": matches, "bottlenecks": bottlenecks(matches)}
     write(RESULTS / "runs" / f"{run_id}.json", run)

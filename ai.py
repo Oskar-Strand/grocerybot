@@ -63,6 +63,10 @@ V5_T = float(os.environ.get("GB_V5_T", "6.6"))     # V5b is the default from 202
 V5_T_WAIT = float(os.environ.get("GB_V5_T_WAIT", "6"))
 # V5c: T follows the board instead of being fixed. Over the last V5C_N ticks it measures how many orders expired unused, how many open orders
 # there are and how many of our claims lost the race. T goes to 0 when many orders go unused and to V5_T when the board is contested.
+# Start bug seen in ranked 2026-12-22 (Oslo, 9 players): an empty docked truck was skipped when the tick's time ran out
+# (only t1-t3 claimed on tick 0), and the threshold held it back because its wait counter went to 0 on every tick
+# without open orders (orders came every 3 ticks and were gone the next), so t3-t5 stood empty until tick 36.
+DOCKFIX = os.environ.get("GB_DOCKFIX", "0") == "1"   # an empty docked truck is never skipped by time or held by the threshold
 V5C = os.environ.get("GB_V5C", "0") == "1"
 V5C_OBS = V5C or os.environ.get("GB_V5C_OBS", "0") == "1"      # measure the signals without acting on them
 V5C_N = int(os.environ.get("GB_V5C_N", "60"))
@@ -382,16 +386,18 @@ class Fleet:
                 if home_in is not None and home_in <= CLAIM_AHEAD:
                     waiting.append((home_in, truck["id"]))
         for home_in, truck_id in sorted(waiting):
-            if self.roads.out_of_time():
-                break  # the other trucks claim next tick
+            docked = DOCKFIX and home_in == 0
+            if self.roads.out_of_time() and not docked:
+                break  # the other trucks claim next tick (an empty docked truck still claims, from rough driving times)
             room = self.batch_size    # a truck holds at most 5 claims
             chosen = self.batch(available, tick, home_in)
             threshold = self.adaptive_t() if V5C else V5_T
-            if threshold and chosen and self.last_rate < threshold and self.holdoff[truck_id] < V5_T_WAIT:
+            if threshold and chosen and self.last_rate < threshold and self.holdoff[truck_id] < V5_T_WAIT and not docked:
                 self.holdoff[truck_id] += 1
                 self.stats["v5_held"] += 1
                 continue
-            self.holdoff[truck_id] = 0
+            if chosen or not DOCKFIX:   # a tick without orders does not restart the wait
+                self.holdoff[truck_id] = 0
             for order in chosen:
                 if room > 0:
                     actions.append({"type": "claim", "truck": truck_id, "order": order["id"]})

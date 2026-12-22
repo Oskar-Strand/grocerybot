@@ -35,15 +35,18 @@ def percentile(values, share):
     return ordered[min(len(ordered) - 1, int(share * len(ordered)))] if ordered else 0
 
 
-def run_match(bot_class, seed, town="kongsberg", ticks=None, opponents=0, difficulty="medium", record=False, rival_class=None, reference_rivals=0):
+def run_match(bot_class, seed, town="kongsberg", ticks=None, opponents=0, difficulty="medium", record=False, rival_class=None, reference_rivals=0, log=None):
     """Play one match. Returns (result, replay or None). Rivals are the engine's reference bots, or copies of `rival_class` (self-play).
-    With a rival_class, the first `reference_rivals` rivals are still the engine's reference bots (a mixed lobby)."""
+    With a rival_class, the first `reference_rivals` rivals are still the engine's reference bots (a mixed lobby).
+    `log` is an optional ranklog.Logger that gets the same message lines a real client would pass to the AI."""
     engine.require_town(town)
     players = [{"id": ME, "name": "You"}] + [{"id": f"rival{i}", "name": f"Reference {i}"} for i in range(1, opponents + 1)]
     state = simulation.create_match(seed=seed, players=players, difficulty=difficulty, ticks=ticks, town=town)
     rules, shop = state["rules"], state["shop"]
     start = json.loads(json.dumps(simulation.match_start(state, ME)))
     began = time.perf_counter()
+    if log:
+        log.incoming(json.dumps(start))
     bot = bot_class(start)
     init_ms = (time.perf_counter() - began) * 1000
     copies = {p["id"] for i, p in enumerate(players[1:]) if rival_class and i >= reference_rivals}   # rivals that are copies of rival_class
@@ -63,12 +66,19 @@ def run_match(bot_class, seed, town="kongsberg", ticks=None, opponents=0, diffic
     trips = trip_orders = contested = 0
     each = [Counter() for _ in range(rules["trucks_per_player"])]   # per truck: ticks by state, trips
     frames, seen = [], {}
+    fresh_seen = fresh_tried = 0   # orders we saw on their release tick, and how many of them we claimed that tick
 
     while not state["finished"]:
         message = json.dumps({**simulation.observe(state, ME, copy=False), "response_ms": rules["response_ms"], "controller": "external"})
         before_tick = state["tick"]
         began = time.perf_counter()
         actions = bot.actions(json.loads(message))
+        fresh = {o["id"] for o in json.loads(message)["orders"] if o["status"] == "open" and o.get("released_tick") == state["tick"]}
+        fresh_seen += len(fresh)
+        fresh_tried += len(fresh & {a.get("order") for a in actions if a.get("type") == "claim"})
+        if log:
+            log.incoming(message)
+            log.outgoing(json.dumps({"tick": state["tick"], "actions": actions}))
         json.dumps(actions)
         ms = (time.perf_counter() - began) * 1000
         batch = {ME: {"tick": state["tick"], "actions": actions}}
@@ -185,6 +195,13 @@ def run_match(bot_class, seed, town="kongsberg", ticks=None, opponents=0, diffic
         loss["undelivered"][min(buckets - 1, min(o.get("deadline_tick") or rules["ticks"], rules["ticks"]) // bucket)] += o["reward"] + rules["undelivered_penalty"]
         if o.get("truck") in truck_index:
             each[truck_index[o["truck"]]]["undelivered_lost"] += o["reward"] + rules["undelivered_penalty"]
+    if log:
+        names = {p["id"]: p["name"] for p in players}
+        table = sorted(state["players"].items(), key=lambda kv: (-kv[1]["score"], -kv[1].get("delivered", 0)))
+        log.incoming(json.dumps({"type": "game_over", "scores": {pid: p["score"] for pid, p in state["players"].items()}, "score": player["score"],
+                                 "results": [{"id": pid, "name": names.get(pid, pid), "placement": i + 1, "score": p["score"],
+                                              "delivered": p.get("delivered"), "onTime": p.get("on_time")} for i, (pid, p) in enumerate(table)]}))
+        log.close()
     result = {
         "town": town, "seed": seed, "difficulty": difficulty, "ticks": rules["ticks"], "opponents": opponents,
         "score": player["score"],
@@ -200,7 +217,7 @@ def run_match(bot_class, seed, town="kongsberg", ticks=None, opponents=0, diffic
                    "first_claim": min((o["claimed_tick"] for o in mine if o.get("claimed_tick") is not None), default=None),
                    "first_delivery": round(min((o["delivered_at"] for o in done), default=0) / rules["tick_seconds"], 1),
                    "km_per_order": round(sum(o["distance"] for o in done) / 1000 / max(1, len(done)), 2),
-                   "mine": len(mine)},
+                   "mine": len(mine), "fresh_seen": fresh_seen, "fresh_same_tick": round(fresh_tried / max(1, fresh_seen), 4)},
         "trucks": [{k: c[k] for k in ("road", "loading", "empty_with_orders", "empty", "trips", "delivered", "late_lost", "undelivered_lost")} for c in each],
         "loss_timeline": {"bucket": bucket, **loss},
         "trips": trips, "orders_per_trip": round(trip_orders / trips, 3) if trips else 0,

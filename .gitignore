@@ -196,3 +196,7 @@ results/replays/
 !.env.example
 *.pem
 *.key
+
+# Kamplogger fra ranked/practice og analyse av dem (kan inneholde andres spillernavn)
+logs/
+results/ranked/
