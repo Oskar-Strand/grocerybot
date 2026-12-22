@@ -50,6 +50,17 @@ SEEDS = 8              # how many of those a batch may be built around
 JIT = float(os.environ.get("GB_JIT", "14"))
 # Batching: keep adding orders while points per tick of truck time stays above FILL x the best so far (1 = only when it improves).
 FILL = float(os.environ.get("GB_FILL", "1"))
+# v5 experiments (all off = v4). V5: while a truck waits for its picking (parked for at most V5_WINDOW ticks, or on its way home) it keeps
+# claiming a near order when that raises points per tick of truck time and the orders it already holds lose at most V5_LOSS points. The extra
+# order is picked in parallel, so no departure is delayed more than the ticks the truck has been parked.
+V5 = os.environ.get("GB_V5", "0") == "1"
+V5_WINDOW = float(os.environ.get("GB_V5_WINDOW", "3"))
+V5_LOSS = float(os.environ.get("GB_V5_LOSS", "5"))
+V5_GAIN = float(os.environ.get("GB_V5_GAIN", "0"))      # points per tick the extra order must add
+V5_PIPE = float(os.environ.get("GB_V5_PIPE", "12"))     # ticks from parking to departure (measured 12.5)
+# V5_T: do not claim a batch that earns less than T points per tick of truck time, unless the truck has waited V5_T_WAIT ticks (0 = off).
+V5_T = float(os.environ.get("GB_V5_T", "0"))
+V5_T_WAIT = float(os.environ.get("GB_V5_T_WAIT", "6"))
 THINK_SECONDS = 0.35   # start no new batch or map search after this long in one tick
 # Benchmarks set GB_DETERMINISTIC=1: the per-tick limit counts work (new map searches, new routes) instead of
 # wall-clock seconds, so the same bot on the same seed always plays the same match, whatever the machine is doing.
@@ -185,6 +196,10 @@ class Fleet:
         self.traffic = None      # the raw traffic and closures behind the current version
         self.version = 0
         self.batch_size = min(self.rules["truck_capacity"], self.rules["max_claims_per_truck"])
+        self.stats = Counter()   # how often an experiment fired
+        self.docked_at = {}      # truck id -> tick it parked at the shop
+        self.holdoff = Counter() # truck id -> ticks it has waited for a batch above V5_T
+        self.last_rate = 0.0
         self.me = start["you"]
 
     def deadline(self, order):
@@ -260,7 +275,37 @@ class Fleet:
                 stops, current = candidate, max(current, candidate_rate) if FILL < 1 else candidate_rate
             if current > best_rate:
                 best, best_rate = stops, current
+        self.last_rate = best_rate
         return best
+
+    def top_up(self, queue, available, tick, home_in, since_dock):
+        """An open order worth adding to a truck that is still waiting for its picking (V5)."""
+        ready = tick + home_in + max(0.0, V5_PIPE - since_dock)
+        stops = list(self.best_order(queue, ready))
+        before, back = self.trip(stops, ready)
+        rate = before / (back - tick - home_in + TRIP_COST)
+        near = sorted(available, key=lambda o: self.roads.ticks(stops[-1]["node"], o["node"]))[:6]
+        delay = since_dock if home_in == 0 else 0     # a parked truck leaves later by the ticks it has already stood
+        best, best_rate = None, rate + V5_GAIN
+        for order in near:
+            for i in range(len(stops) + 1):
+                new = stops[:i] + [order] + stops[i:]
+                points, back = self.trip(new, ready + delay)
+                if sum(self.points(o, self._arrival(new, o, ready + delay)) for o in stops) < before - V5_LOSS:
+                    continue
+                value = points / (back - tick - home_in + TRIP_COST)
+                if value > best_rate:
+                    best, best_rate = order, value
+        return best
+
+    def _arrival(self, stops, target, depart):
+        at, tick = self.home, depart
+        for order in stops:
+            tick += self.roads.ticks(at, order["node"])
+            if order is target:
+                return tick
+            tick += self.stop_ticks
+            at = order["node"]
 
     def actions(self, trucks, orders, tick):
         actions, leaving = [], set()
@@ -271,6 +316,22 @@ class Fleet:
         waiting = []
         for truck in trucks:
             queue = [orders[o] for o in truck["queue"] if o in orders]
+            if truck["status"] == "docked":
+                self.docked_at.setdefault(truck["id"], tick)
+            else:
+                self.docked_at.pop(truck["id"], None)
+            if V5 and queue and len(truck["queue"]) + len(truck.get("cargo", ())) < self.batch_size and not self.roads.out_of_time():
+                since = tick - self.docked_at.get(truck["id"], tick)
+                waiting_for_picking = truck["status"] == "docked" and since <= V5_WINDOW and not all(
+                    o["ready_at_tick"] is not None and o["ready_at_tick"] <= tick for o in queue)
+                if waiting_for_picking or truck["status"] == "returning":
+                    self.stats["v5_looked"] += 1
+                    extra = self.top_up(queue, available, tick, 0 if truck["status"] == "docked" else self.home_in(truck, tick) or 0, since)
+                    if extra:
+                        actions.append({"type": "claim", "truck": truck["id"], "order": extra["id"]})
+                        available.remove(extra)
+                        self.stats["v5_added"] += 1
+                        continue
             if truck["status"] == "docked" and queue:
                 if all(o["ready_at_tick"] is not None and o["ready_at_tick"] <= tick for o in queue):
                     stops = self.best_order(queue[:self.batch_size], tick)
@@ -284,7 +345,13 @@ class Fleet:
             if self.roads.out_of_time():
                 break  # the other trucks claim next tick
             room = self.batch_size    # a truck holds at most 5 claims
-            for order in self.batch(available, tick, home_in):
+            chosen = self.batch(available, tick, home_in)
+            if V5_T and chosen and self.last_rate < V5_T and self.holdoff[truck_id] < V5_T_WAIT:
+                self.holdoff[truck_id] += 1
+                self.stats["v5_held"] += 1
+                continue
+            self.holdoff[truck_id] = 0
+            for order in chosen:
                 if room > 0:
                     actions.append({"type": "claim", "truck": truck_id, "order": order["id"]})
                     available.remove(order)

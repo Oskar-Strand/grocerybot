@@ -31,11 +31,24 @@ Snitt i poeng mot en annen versjon på samme seeds, paret per by og seed. ±2 SE
 | v4+P2-staging | v4 | Ferdige roboter venter 2–4 steg fra lasteplassen og går inn når bilen parkerer (GB_STAGE). Med JIT 22 (GB_JIT=22) | Trinn 1 (6 par), trinn 2 for JIT 22 (16 par) | Trinn 1: −314 ±315 (JIT 14), −218 ±537 (JIT 22). Trinn 2 JIT 22: **−351 ±523** (bedre på 8/16). Bil i butikken 20,6 % mot 18,5 % | avvist | – |
 | v4+P3-prioritet | v4 | Roboter for bilen som står og venter, eller parkerer først, går først i køen (GB_P3) | Trinn 1 (6 par), trinn 2 (16 par) | Trinn 1: −110 ±512. Trinn 2: **+179 ±435** (bedre på 9/16). Bil i butikken 18,2 % mot 18,5 % | pause (ikke tydelig positiv) | – |
 | v4+P4-kort-dispatch | v4 | Bilen drar med de ferdige ordrene når resten ikke har noe lastet (de trekkes tilbake, 5 poeng hver) (GB_P4) | Trinn 1 (6 par) | ±0: utløste aldri | avvist (kan ikke utløses) | – |
+| v4+V5a-fyll | v4 | Mens bilen venter på plukking (parkert ≤ 3 runder, eller på vei hjem) claimer den en nær ordre til hvis poeng per biltick øker og de andre ordrene mister høyst 5 poeng (GB_V5) | Trinn 1 (6 par), trinn 2 (16 par), trinn 3: 8 byer, seeds 1–4 (32 par), selvspill | Trinn 3 **+750 ±387** (bedre på 22/32). Ordrer per tur +1,08, leverte +8,5, biler står stille +1,6 pp | kandidat | – |
+| v4+V5b-terskel | v4 | Claim ikke et parti under T = 6,6 poeng per biltick, vent opptil 6 runder (GB_V5_T) | som over | Trinn 3 **+902 ±470** (bedre på 25/32). Ordrer per tur +0,37, leverte +7,1 | kandidat | – |
+| v4+V5ab-fyll-terskel | v4 | V5a og V5b sammen | som over, pluss holdout seeds 7–10 (32 par), `reference` med 2 rivaler (seeds 1–4) og uten rivaler (seeds 1–4) | Selvspill seeds 1–4 **+1 070 ±383** (26/32). Holdout **+608 ±416** (21/32). `reference` **−468 ±444** (4/16, stoppet tidlig). Uten rivaler −291 ±382 (16/32) | kandidat v5, venter på beslutning | – |
 
 **Støygulv:** Botens tidsbudsjett (0,35 s per runde) er klokkebasert, så to kjøringer av samme versjon er ikke identiske
 (29 av 48 kamper ble like). Forskjeller under ca. ±150 poeng samlet kan ikke skilles fra støy.
 
 ## Detaljer
+
+### v5-regel: fyll opp mens bilen venter, og terskel (2026-12-22)
+
+**Regel.** Verdi = forventede poeng (reward, rushbonus, forsinkelse) delt på biltid (tur-retur pluss lasting). V5a: mens bilen er parkert (første 3 rundene) eller på vei hjem og venter på plukking, claimer den en nær ordre til (opptil 5) hvis poeng per biltick øker og ordrene den allerede har mister høyst 5 poeng. Ventingen er gratis i dette vinduet, fordi ekstraordren plukkes parallelt (målt: bilen står ca. 12 runder uansett). V5b: T = 6,6 poeng per biltick (målt snitt). Et parti under T claimes ikke før bilen har ventet 6 runder. «Vent W ticks» som egen regel ble ikke bygd, fordi E (dispatch-timing) allerede viste at det sjelden lønner seg (1 av 37 turer).
+
+**Resultat i selvspill (tre rivaler, kalibrert mot ranked: ca. 155 leverte, 19 800 poeng).** Trinn 3, 32 par: V5a +750 ±387, V5b +902 ±470, begge +1 070 ±383 (26/32, positiv i alle 8 byer). Holdout seeds 7–10: +608 ±416. Poeng per biltick +0,36 og +10 leverte ordrer per kamp.
+
+**Resultat mot andre motstandere.** Mot `reference` med 2 rivaler: −468 ±444, stoppet tidlig (bedre på 4/16, Bodø −1 838, Grimstad −1 019, Oslo −970). Uten rivaler: −291 ±382. Ordrer per tur øker likevel med 0,6–0,9, men flere leveringer blir det ikke, og bilene står 2–4 prosentpoeng lenger stille. Gevinsten ser altså ut til å komme av konkurransen om ordrene (tidligere claims mot sterke rivaler), ikke av at bilene blir mer effektive i seg selv.
+
+**Status.** Flaggene `GB_V5=1` og `GB_V5_T=6.6` er av som standard, så `ai.py` spiller fortsatt som v4. Ikke gjort: vindu og T er ikke tunet, V5a og V5b er ikke testet hver for seg mot `reference`, og T er fast (ikke justert etter løpende poeng per biltick).
 
 ### Plukking: P1–P4 (2026-12-22)
 
