@@ -31,14 +31,30 @@ Snitt i poeng mot en annen versjon på samme seeds, paret per by og seed. ±2 SE
 | v4+P2-staging | v4 | Ferdige roboter venter 2–4 steg fra lasteplassen og går inn når bilen parkerer (GB_STAGE). Med JIT 22 (GB_JIT=22) | Trinn 1 (6 par), trinn 2 for JIT 22 (16 par) | Trinn 1: −314 ±315 (JIT 14), −218 ±537 (JIT 22). Trinn 2 JIT 22: **−351 ±523** (bedre på 8/16). Bil i butikken 20,6 % mot 18,5 % | avvist | – |
 | v4+P3-prioritet | v4 | Roboter for bilen som står og venter, eller parkerer først, går først i køen (GB_P3) | Trinn 1 (6 par), trinn 2 (16 par) | Trinn 1: −110 ±512. Trinn 2: **+179 ±435** (bedre på 9/16). Bil i butikken 18,2 % mot 18,5 % | pause (ikke tydelig positiv) | – |
 | v4+P4-kort-dispatch | v4 | Bilen drar med de ferdige ordrene når resten ikke har noe lastet (de trekkes tilbake, 5 poeng hver) (GB_P4) | Trinn 1 (6 par) | ±0: utløste aldri | avvist (kan ikke utløses) | – |
-| v4+V5a-fyll | v4 | Mens bilen venter på plukking (parkert ≤ 3 runder, eller på vei hjem) claimer den en nær ordre til hvis poeng per biltick øker og de andre ordrene mister høyst 5 poeng (GB_V5) | Trinn 1 (6 par), trinn 2 (16 par), trinn 3: 8 byer, seeds 1–4 (32 par), selvspill | Trinn 3 **+750 ±387** (bedre på 22/32). Ordrer per tur +1,08, leverte +8,5, biler står stille +1,6 pp | kandidat | – |
-| v4+V5b-terskel | v4 | Claim ikke et parti under T = 6,6 poeng per biltick, vent opptil 6 runder (GB_V5_T) | som over | Trinn 3 **+902 ±470** (bedre på 25/32). Ordrer per tur +0,37, leverte +7,1 | kandidat | – |
-| v4+V5ab-fyll-terskel | v4 | V5a og V5b sammen | som over, pluss holdout seeds 7–10 (32 par), `reference` med 2 rivaler (seeds 1–4) og uten rivaler (seeds 1–4) | Selvspill seeds 1–4 **+1 070 ±383** (26/32). Holdout **+608 ±416** (21/32). `reference` **−468 ±444** (4/16, stoppet tidlig). Uten rivaler −291 ±382 (16/32) | kandidat v5, venter på beslutning | – |
+| v4+V5a-fyll | v4 | Mens bilen venter på plukking (parkert ≤ 3 runder, eller på vei hjem) claimer den en nær ordre til hvis poeng per biltick øker og de andre ordrene mister høyst 5 poeng (GB_V5) | Trinn 1 (6 par), trinn 2 (16 par), trinn 3: 8 byer, seeds 1–4 (32 par), selvspill | Trinn 3 **+750 ±387** (bedre på 22/32). Ordrer per tur +1,08, leverte +8,5, biler står stille +1,6 pp | avvist: −992 ±888 mot reference (stoppet tidlig) | – |
+| v4+V5b-terskel | v4 | Claim ikke et parti under T = 6,6 poeng per biltick, vent opptil 6 runder (GB_V5_T) | som over | Trinn 3 **+902 ±470** (bedre på 25/32). Ordrer per tur +0,37, leverte +7,1 | pause: ikke standard (se v4+V5b-rivalmatrise) | – |
+| v4+V5ab-fyll-terskel | v4 | V5a og V5b sammen | som over, pluss holdout seeds 7–10 (32 par), `reference` med 2 rivaler (seeds 1–4) og uten rivaler (seeds 1–4) | Selvspill seeds 1–4 **+1 070 ±383** (26/32). Holdout **+608 ±416** (21/32). `reference` **−468 ±444** (4/16, stoppet tidlig). Uten rivaler −291 ±382 (16/32) | pause (V5a skader mot reference) | – |
+| v4+V5b-rivalmatrise | v4 | V5b (GB_V5_T=6,6) mot v4 i ulike rivaloppsett: A) 1, 3, 7 kopier av v4, B) 3 reference + 4 kopier, C) 1, 2, 4 reference | Trinn 1 (usikkert): Trondheim og Bergen, seeds 1–4, 300 runder, 8 par (C4: 4 par). Holdout seeds 7–10 (32 par, selvspill) og uten rivaler seeds 1–4 (32 par) | A1 +36 ±458, A3 +106 ±244, A7 **+521 ±263**, B **+320 ±390**, C1 −658 ±883, C2 −25 ±309, C4 **−982 ±460 (stoppet tidlig)**. Holdout +202 ±412, uten rivaler −245 ±340 | ikke standard: negativ mot mange reference-rivaler | – |
 
 **Støygulv:** Botens tidsbudsjett (0,35 s per runde) er klokkebasert, så to kjøringer av samme versjon er ikke identiske
 (29 av 48 kamper ble like). Forskjeller under ca. ±150 poeng samlet kan ikke skilles fra støy.
 
 ## Detaljer
+
+### V5b mot ulike rivaler (2026-12-22)
+
+**Forutsetning rettet.** `reference`-botene er svake rivaler: de scorer 9 114 i snitt mot v4 sine 24 183 i en lobby på 3. Kopiene av v4 i selvspill scorer 20 039. 184 leverte og 24 183 poeng er altså vår score mot svake rivaler, ikke rivalenes. Selvspill er den modusen som ligner ranked (ca. 155 leverte og 19 800 poeng).
+
+**Byrapport (v4, 16 seeds, 600 runder, selvspill, 3 rivaler).** Bergen 19 956 (sd 1 345) og Trondheim 19 829 (sd 752): forskjellen er 127 poeng mot en usikkerhet på ca. ±390, så «Bergen er vanskeligst» fra de tidligere kjøringene var støy. Bilene står 18,5 % og 19,7 % i butikken, 1 % tomme, robotene uten oppgave 49 %. Bergen har dobbelt så mange utløpte ordrer (45 mot 23) men samme score, så utløpte ordrer er et tak og ikke tapte poeng. Sene leveringer koster ca. 150 poeng. Én felles konfig er riktig.
+
+**Resultat for V5b alene.** Selvspill seeds 1–4 +902 ±470 (25/32, trinn 3), holdout seeds 7–10 +202 ±412 (22/32), sammen 64 par ca. +550. Mekanismen er at tapte claim-kappløp halveres (21,8 → 11,4 per kamp på holdout) og ordrer per tur øker (3,38 → 3,60). Uten rivaler −245 ±340 (12/32).
+
+**Rivalmatrise (trinn 1, usikkert: 8 par per oppsett, 300 runder).**
+- Antall kopier av v4: effekten vokser med antall rivaler: 1 kopi +36, 3 kopier +106, 7 kopier +521 ±263 (7/8).
+- Blandet lobby på 8 (3 reference + 4 kopier): +320 ±390 (7/8).
+- Bare reference-rivaler: C1 −658 ±883, C2 −25 ±309, C4 −982 ±460 (stoppet tidlig, 0/4). Effekten blir mer negativ jo flere reference-rivaler. Andelen ordrer vi tar faller (21,3 → 19,8 %) og bilene står lenger stille, selv om tapte claim-kappløp også faller.
+
+**Beslutning.** Regelen var at V5b bare blir standard hvis den er positiv eller nøytral i A, B og C. C4 er klart negativ (−2,1 SE etter 4 par, usikkert), så V5b blir ikke standard, og v4 beholdes. V5b hjelper mot sterke rivaler (kopier av v4, også i blandet lobby) og skader mot flere svake. Flaggene `GB_V5` og `GB_V5_T` står av. Ikke gjort: trinn 2 (3 byer, seeds 1–8, full lengde) for A7, B og C4, og å la T avhenge av hvor sterke rivalene er (for eksempel rivalenes score mot vår i `state.scores`).
 
 ### v5-regel: fyll opp mens bilen venter, og terskel (2026-12-22)
 

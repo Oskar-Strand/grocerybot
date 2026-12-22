@@ -35,8 +35,9 @@ def percentile(values, share):
     return ordered[min(len(ordered) - 1, int(share * len(ordered)))] if ordered else 0
 
 
-def run_match(bot_class, seed, town="kongsberg", ticks=None, opponents=0, difficulty="medium", record=False, rival_class=None):
-    """Play one match. Returns (result, replay or None). Rivals are the engine's reference bots, or copies of `rival_class` (self-play)."""
+def run_match(bot_class, seed, town="kongsberg", ticks=None, opponents=0, difficulty="medium", record=False, rival_class=None, reference_rivals=0):
+    """Play one match. Returns (result, replay or None). Rivals are the engine's reference bots, or copies of `rival_class` (self-play).
+    With a rival_class, the first `reference_rivals` rivals are still the engine's reference bots (a mixed lobby)."""
     engine.require_town(town)
     players = [{"id": ME, "name": "You"}] + [{"id": f"rival{i}", "name": f"Reference {i}"} for i in range(1, opponents + 1)]
     state = simulation.create_match(seed=seed, players=players, difficulty=difficulty, ticks=ticks, town=town)
@@ -45,10 +46,9 @@ def run_match(bot_class, seed, town="kongsberg", ticks=None, opponents=0, diffic
     began = time.perf_counter()
     bot = bot_class(start)
     init_ms = (time.perf_counter() - began) * 1000
-    if rival_class:
-        rivals = {p["id"]: rival_class(json.loads(json.dumps(simulation.match_start(state, p["id"])))) for p in players[1:]}
-    else:
-        rivals = {p["id"]: engine.bots.ReferenceBot(simulation.match_start(state, p["id"])) for p in players[1:]}
+    copies = {p["id"] for i, p in enumerate(players[1:]) if rival_class and i >= reference_rivals}   # rivals that are copies of rival_class
+    rivals = {p["id"]: rival_class(json.loads(json.dumps(simulation.match_start(state, p["id"])))) if p["id"] in copies
+              else engine.bots.ReferenceBot(simulation.match_start(state, p["id"])) for p in players[1:]}
 
     robots = rules["bots_per_player"]
     width, height = shop["grid"]["width"], shop["grid"]["height"]
@@ -73,7 +73,7 @@ def run_match(bot_class, seed, town="kongsberg", ticks=None, opponents=0, diffic
         ms = (time.perf_counter() - began) * 1000
         batch = {ME: {"tick": state["tick"], "actions": actions}}
         for pid, rival in rivals.items():
-            if rival_class:
+            if pid in copies:
                 batch[pid] = rival.actions(json.loads(json.dumps({**simulation.observe(state, pid, copy=False), "response_ms": rules["response_ms"], "controller": "external"})))
             else:
                 batch[pid] = rival.actions(simulation.observe(state, pid, traffic=False))
