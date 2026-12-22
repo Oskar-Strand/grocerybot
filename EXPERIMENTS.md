@@ -45,11 +45,69 @@ Snitt i poeng mot en annen versjon på samme seeds, paret per by og seed. ±2 SE
 | v4+F-dockfix | v4 | v4 (GB_V5_T=0) med GB_DOCKFIX=1 | R4, 6 byer, seeds 1–8, 48 par | Mot v4: +94 ±402 (24/48), tomme bilticks 60 → 42. Mot V5b+F: **−894 ±354**, og V5b+F vinner 38/48. Derfor er V5b+F grunnlaget for S1–S4 | avvist (V5b+F er bedre) | – |
 | V5b+F+S1-straks | V5b+F | GB_CLAIM_AHEAD=1000: biler på vei hjem claimer uansett avstand | R4, 6 byer, seeds 1–8, 48 par | Mot V5b+F: −27 ±241 (21/48), plass −0,3 ±0,5, ordrer per tur og tomme bilticks uendret | avvist (ingen effekt). S2–S4 ble ikke kjørt: småjusteringene ble stoppet for v6 | – |
 | v6 (8 kamper) | v4 | bots/v6.py: ny claim-strategi (samlet grådig fordeling over alle biler hvert tick, pris per bil-tick LAMBDA=6, tom dokket bil tar alltid beste ordre, dra når full eller når ingen ordre lønner seg). Ruting, plukking og lasting er v4 | R4, kongsberg/bergen/oslo/trondheim, seeds 1–2, 8 par | Mot v4: **+3 140 ±1 354** (7/8), plass 6,2 mot 8,8, 4,2 ordrer per tur (mål ≥ 4: nådd), 0,8 km per levering (mål < 1,3: nådd), 200 tomme bilticks mot 68 (mål: nesten ingen, ikke nådd) | kandidat. Fulle seeds 1–8 (48 par): mot v4 **+2 877 ±467** (47/48), plass 6,0 mot 8,6, 4,2 ordrer per tur, 0,7 km, 184 tomme bilticks mot 60, 119 tapte claims mot 181. Mot V5b+F **+1 888 ±511** (40/48) | – |
+| v6+R-hjemvei | v6 | GB_V6_AHEAD=20 (standard i bots/v6.py): en tom bil under 20 tick fra butikken tar også alltid den beste ordren, så robotene plukker før den er inne. GB_V6_AHEAD=0 gir v6 første versjon | R4, 6 byer, seeds 1–8, 48 par | Mot v6: **+1 729 ±331** (46/48), plass 2,4 mot 6,0, avstand til beste rival −516, leverte +15, tomme bilticks 184 → 85, tapte claims +30 | **bekreftet**. Seeds 21–28 (48 par, ikke tunet der), mot v4: **+4 429 ±507** (47/48), plass 2,9 mot 8,8, 173 leverte mot 132, 4,2 ordrer per tur mot 2,3, 0,7 km, tomme bilticks 77 mot 61 (+17 ±24, ikke signifikant) | – |
 
 **Støygulv:** Botens tidsbudsjett (0,35 s per runde) er klokkebasert, så to kjøringer av samme versjon er ikke identiske
 (29 av 48 kamper ble like). Forskjeller under ca. ±150 poeng samlet kan ikke skilles fra støy.
 
 ## Detaljer
+
+### v6: ny claim-strategi (2026-12-22/23)
+
+Alle tall er fra R4: 9 spillere, oss og 8 raske, kalibrerte rivaler (`bots/fast_rival.py`), i byene Kongsberg, Bergen, Oslo, Tromsø, Trondheim og Bodø. Kampene er parede, og ± er 2 standardfeil.
+
+**Steg 3, rest av forrige plan.**
+- v4+F-dockfix ga +94 ±402 mot v4, og −894 ±354 mot V5b+F. V5b+F ble derfor grunnlaget.
+- S1-straks ga −27 ±241 mot V5b+F og ble avvist.
+- S2–S4 ble ikke kjørt, fordi vi stoppet småjusteringene for å bygge v6.
+
+**v6 (`bots/v6.py`).**
+- Ruting, plukking og lasting er v4 uendret, lastet fra `bots/frozen_v4.py`. Bare claim-logikken og avreisen er nye.
+- Hver bil har en plan. Planens verdi er forventede poeng minus LAMBDA (6 poeng per bil-tick) ganger tiden til bilen er hjemme igjen, pluss TRIP_COST.
+- Hvert tick fordeles ordrene grådig over alle par av bil og ordre, samlet. Algoritmen velger den innsettingen som øker verdien mest: ekstra kjøretid i veinettet, forsinkelse og sen levering for de andre ordrene, og slutten av kampen.
+- Kjøretider kommer fra søketrær. Mangler treet fra a, leses treet fra b baklengs, før luftlinje brukes.
+- En tom bil tar alltid den beste ordren, enten den er dokket eller under 20 tick fra butikken.
+- En lastet bil drar når den er full, eller når ingen ordre lønner seg lenger.
+
+**Hvorfor v6 først hadde mange tomme bilticks.** Vi målte årsaken for hvert tomme biltick i Kongsberg 1 og 2, Oslo 1 og Trondheim 1.
+- Alle turer endte med at bilen kom hjem tom. En bil på vei hjem claimet bare når det ga gevinst, og det skjedde nesten aldri.
+- Bilen ventet derfor ett tick på svar på claimen. Deretter tapte den ofte kappløpet, i Kongsberg 120–140 ganger per kamp.
+- I tillegg var brettet tomt: i Kongsberg var det ingen åpne ordrer i 330 av 600 tick.
+- Rettingen var at en tom bil på vei hjem, under 20 tick fra butikken, også tar den beste ordren. Det er `GB_V6_AHEAD=20`, og `GB_V6_AHEAD=0` gir første versjon.
+
+**Resultater.**
+
+| | seeds 1–8 | seeds 21–28 (ikke tunet) |
+|---|---|---|
+| v6 mot v4 | +2 877 ±467 (47/48) | – |
+| v6+R mot v6 | +1 729 ±331 (46/48), plass 2,4 mot 6,0, tomme bilticks 184 → 85 | – |
+| v6+R mot v4 | – | **+4 429 ±507** (47/48), plass 2,9 mot 8,8 |
+
+**Målene fra ranked-loggen.**
+
+| mål | kamploggen | v6+R, seeds 21–28 | status |
+|---|---|---|---|
+| ordrer per tur ≥ 4 | 3,2 | 4,2 | nådd |
+| km per levering < 1,3 | 1,8 | 0,7 | nådd, men v4 har 0,8 i simulatoren, så målet sier lite her |
+| nesten ingen tomme bilticks | 138 | 77 | ikke nådd. v4 har 61; resten er mest tomt brett i Kongsberg |
+
+**Klar for ranked.**
+- Sanntid er testet med python3.12, samme Python som ranked.sh bruker. Det var 600 tick, klokkebasert tidsgrense og 8 raske rivaler, i Oslo, Bergen og Trondheim med seed 1. Svartiden er json.loads av staten pluss bot.actions:
+
+  | by | p50 | p99 | maks | mistede tick (> 750 ms) | plass |
+  |---|---|---|---|---|---|
+  | Oslo | 6,4 ms | 74 ms | 186 ms | 0 | 3 |
+  | Bergen | 6,5 ms | 78 ms | 134 ms | 0 | 3 |
+  | Trondheim | 6,6 ms | 78 ms | 175 ms | 0 | 5 |
+
+  Kravet var p99 under 600 ms og 0 mistede tick, og det er oppfylt.
+- `tests/test_v6_robust.py` dekker tre tilfeller:
+  - en feil midt i kampen: den ticken sendes bare wait, og deretter spiller boten videre;
+  - en ny bot midt i kampen;
+  - en ny tilkobling gjennom play_logged.py, med match_start på nytt og en linje som ikke er JSON. Testen sjekker også at versjonen står i loggen.
+- `play_logged.py` kjører v6 som standard. `GB_BOT=v4` gir v4 (`bots/frozen_v4.py`) som reserve.
+- Kamploggen får `"bot": "v6"` i match_start.
+- ai.py er uendret (V5b).
 
 ### Feilen i starten, og raske rivaler i simulatoren (2026-12-22 kveld)
 

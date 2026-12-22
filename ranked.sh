@@ -1,8 +1,7 @@
 #!/bin/bash
 # Starter ranked med tokenet fra .env. Tokenet skrives aldri ut.
-#   ./ranked.sh                  starter ai.py (V5b) med kamplogg (play_logged.py)
-#   GB_V5_T=0 ./ranked.sh        starter som v4
-#   GB_V5C=1 ./ranked.sh         starter V5c
+#   ./ranked.sh                  starter v6 (bots/v6.py) med kamplogg (play_logged.py)
+#   GB_BOT=v4 ./ranked.sh        reserve: v4 (bots/frozen_v4.py)
 cd "$(dirname "$0")" || exit 1
 export PATH="$HOME/.local/bin:$PATH"
 if [ ! -f .env ]; then
@@ -25,7 +24,7 @@ stamp="$(date +%Y%m%d-%H%M%S)"
 export GB_LOG_STAMP="$stamp"
 mkdir -p logs/ranked
 cli="logs/ranked/${stamp}.cli.txt"
-# Uten egne argumenter spilles ai.py gjennom play_logged.py (samme bot, med logg). GB_LOG=0 slår loggen av.
+# Uten egne argumenter spilles v6 (eller GB_BOT=v4) gjennom play_logged.py, med logg. GB_LOG=0 slår loggen av.
 # Nyeste Python som finnes: Mac-ens python3 er 3.9, som er ca. 1,5 ganger tregere og fikk tiden til å gå ut på tick 0.
 PY=""
 for p in python3.13 python3.12 python3.11 python3.10 "$HOME/miniforge3/bin/python3.12" python3; do
