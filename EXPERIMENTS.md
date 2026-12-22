@@ -35,11 +35,19 @@ Snitt i poeng mot en annen versjon på samme seeds, paret per by og seed. ±2 SE
 | v4+V5b-terskel | v4 | Claim ikke et parti under T = 6,6 poeng per biltick, vent opptil 6 runder (GB_V5_T) | som over | Trinn 3 **+902 ±470** (bedre på 25/32). Ordrer per tur +0,37, leverte +7,1 | pause: ikke standard (se v4+V5b-rivalmatrise) | – |
 | v4+V5ab-fyll-terskel | v4 | V5a og V5b sammen | som over, pluss holdout seeds 7–10 (32 par), `reference` med 2 rivaler (seeds 1–4) og uten rivaler (seeds 1–4) | Selvspill seeds 1–4 **+1 070 ±383** (26/32). Holdout **+608 ±416** (21/32). `reference` **−468 ±444** (4/16, stoppet tidlig). Uten rivaler −291 ±382 (16/32) | pause (V5a skader mot reference) | – |
 | v4+V5b-rivalmatrise | v4 | V5b (GB_V5_T=6,6) mot v4 i ulike rivaloppsett: A) 1, 3, 7 kopier av v4, B) 3 reference + 4 kopier, C) 1, 2, 4 reference | Trinn 1 (usikkert): Trondheim og Bergen, seeds 1–4, 300 runder, 8 par (C4: 4 par). Holdout seeds 7–10 (32 par, selvspill) og uten rivaler seeds 1–4 (32 par) | A1 +36 ±458, A3 +106 ±244, A7 **+521 ±263**, B **+320 ±390**, C1 −658 ±883, C2 −25 ±309, C4 **−982 ±460 (stoppet tidlig)**. Holdout +202 ±412, uten rivaler −245 ±340 | ikke standard: negativ mot mange reference-rivaler | – |
+| v4+V5b-A7-B-t2 | v4 | V5b (T = 6,6) i lobbyer på 8: A7 (7 kopier) og B (3 reference + 4 kopier) | Trinn 2: Oslo, Tromsø, Trondheim, seeds 1–8, 600 runder, 24 par per oppsett | A7 **+1 949 ±477** (22/24), +16,1 leverte. B **+977 ±508** (18/24), +7,5 leverte | **ai.py-standard fra 2026-12-22 (ranked-test)** | – |
+| v4+V5c-adaptiv-T | v4 | T = 6,6 × kontestert × (1 − overskudd), målt over de siste 60 rundene: åpne ordrer per spiller, andel tapte claims og andel ordrer som utløper ubrukt (GB_V5C=1) | Trinn 1: Trondheim og Bergen, seeds 1–4, 300 runder, 8 par. Trinn 2 (A7 og C2): Oslo, Tromsø, Trondheim, seeds 1–8, 600 runder, 24 par. B trinn 2 er ikke kjørt | Trinn 1: A7 +412 ±256, B +130 ±701, C2 +129 ±270. Trinn 2: A7 **+1 842 ±475** (23/24), C2 **−1 ±619** (nøytral) | kandidat (B trinn 2 og holdout gjenstår) | – |
 
 **Støygulv:** Botens tidsbudsjett (0,35 s per runde) er klokkebasert, så to kjøringer av samme versjon er ikke identiske
 (29 av 48 kamper ble like). Forskjeller under ca. ±150 poeng samlet kan ikke skilles fra støy.
 
 ## Detaljer
+
+### V5b som standard i ai.py, og V5c (2026-12-22)
+
+**Endring.** `ai.py` bruker nå V5b som standard (`GB_V5_T` har standardverdi 6,6) fordi eieren vil teste V5b i ranked. Dette er ikke en godkjent champion etter reglene (4 reference-rivaler ga −982 ±460 i trinn 1), så det er ikke tagget v5. `GB_V5_T=0` gir spill identisk med v4 (verifisert: 8 byer, 300 runder, 0 ulike handlinger). Benchmarks som skal sammenlignes mot v4 må nå sette `--env GB_V5_T=0`, og selvspill-rivalene (kopier av ai.py uten GB_-flagg) er nå også V5b. `bots/v5b.py` gjør det samme og kan fortsatt brukes.
+
+**V5c.** Signalene er målt i v4-spill (Trondheim og Bergen, seed 1, 300 runder): andel ordrer som utløper ubrukt er 0,39–0,41 mot reference-rivaler og 0,02–0,18 mot kopier. Åpne ordrer per spiller er 7,3–7,6 mot reference og 2,6–5,6 mot kopier. Andel tapte claims er nesten 0 bortsett fra A7 (0,20). Grensene er satt ut fra disse signalene, ikke ut fra poeng, men de er valgt på de samme oppsettene som testes og må bekreftes på holdout-seeds. Trinn 2: V5c får samme gevinst som V5b i A7 (+1 842 mot +1 949) og er nøytral mot 2 reference-rivaler (−1 ±619), mens V5b alene var −25 ±309 i trinn 1 og klart negativ mot 4. B (blandet lobby) i trinn 2 og holdout seeds 7–10 er ikke kjørt (tidsfrist for ranked 14:45).
 
 ### V5b mot ulike rivaler (2026-12-22)
 

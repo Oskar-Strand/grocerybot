@@ -59,8 +59,18 @@ V5_LOSS = float(os.environ.get("GB_V5_LOSS", "5"))
 V5_GAIN = float(os.environ.get("GB_V5_GAIN", "0"))      # points per tick the extra order must add
 V5_PIPE = float(os.environ.get("GB_V5_PIPE", "12"))     # ticks from parking to departure (measured 12.5)
 # V5_T: do not claim a batch that earns less than T points per tick of truck time, unless the truck has waited V5_T_WAIT ticks (0 = off).
-V5_T = float(os.environ.get("GB_V5_T", "0"))
+V5_T = float(os.environ.get("GB_V5_T", "6.6"))     # V5b is the default from 2026-12-22 (ranked test); GB_V5_T=0 plays as v4
 V5_T_WAIT = float(os.environ.get("GB_V5_T_WAIT", "6"))
+# V5c: T follows the board instead of being fixed. Over the last V5C_N ticks it measures how many orders expired unused, how many open orders
+# there are and how many of our claims lost the race. T goes to 0 when many orders go unused and to V5_T when the board is contested.
+V5C = os.environ.get("GB_V5C", "0") == "1"
+V5C_OBS = V5C or os.environ.get("GB_V5C_OBS", "0") == "1"      # measure the signals without acting on them
+V5C_N = int(os.environ.get("GB_V5C_N", "60"))
+V5C_OPEN_HI = float(os.environ.get("GB_V5C_OPEN_HI", "7"))     # open orders per player at or above this: not contested (T = 0)
+V5C_OPEN_LO = float(os.environ.get("GB_V5C_OPEN_LO", "2.5"))   # at or below this: fully contested (T = V5_T)
+V5C_LOST = float(os.environ.get("GB_V5C_LOST", "0.3"))         # share of lost claim races that counts as fully contested
+V5C_EXP_LO = float(os.environ.get("GB_V5C_EXP_LO", "0.1"))     # share of orders that expire unused: below this T is not lowered
+V5C_EXP_HI = float(os.environ.get("GB_V5C_EXP_HI", "0.3"))     # at or above this there is plenty to spare (T = 0)
 THINK_SECONDS = 0.35   # start no new batch or map search after this long in one tick
 # Benchmarks set GB_DETERMINISTIC=1: the per-tick limit counts work (new map searches, new routes) instead of
 # wall-clock seconds, so the same bot on the same seed always plays the same match, whatever the machine is doing.
@@ -200,6 +210,10 @@ class Fleet:
         self.docked_at = {}      # truck id -> tick it parked at the shop
         self.holdoff = Counter() # truck id -> ticks it has waited for a batch above V5_T
         self.last_rate = 0.0
+        self.events = deque()    # (tick, kind): expired, rival, mine, lost, sent
+        self.prev_open = {}      # open order id -> expires_tick
+        self.sent = 0            # claims sent last tick
+        self.players = max(1, len(start.get("shops", {})))
         self.me = start["you"]
 
     def deadline(self, order):
@@ -278,6 +292,32 @@ class Fleet:
         self.last_rate = best_rate
         return best
 
+    def observe(self, orders, tick, rejected):
+        """V5c signals. The state lists open orders and our own claims only, so an order that vanishes before it should expire was taken by a rival."""
+        now_open = {i: o["expires_tick"] for i, o in orders.items() if o["status"] == "open"}
+        for i, expires in self.prev_open.items():
+            if i not in now_open:
+                order = orders.get(i)
+                self.events.append((tick, "mine" if order is not None and order.get("by") == self.me else "expired" if tick >= expires - 1 else "rival"))
+        self.prev_open = now_open
+        self.events.extend((tick, "lost") for r in rejected if "Contested" in r.get("reason", ""))
+        self.events.extend((tick, "sent") for _ in range(self.sent))
+        while self.events and self.events[0][0] <= tick - V5C_N:
+            self.events.popleft()
+
+    def signals(self):
+        """(share of orders that expired unused, share of our claims that lost, open orders) over the last V5C_N ticks."""
+        count = Counter(kind for _, kind in self.events)
+        resolved = count["expired"] + count["rival"] + count["mine"]
+        return (count["expired"] / resolved if resolved >= 5 else 0.0, count["lost"] / count["sent"] if count["sent"] >= 3 else 0.0, len(self.prev_open))
+
+    def adaptive_t(self):
+        expired, lost, open_orders = self.signals()
+        per_player = open_orders / self.players
+        contested = max(min(1.0, max(0.0, (V5C_OPEN_HI - per_player) / (V5C_OPEN_HI - V5C_OPEN_LO))), min(1.0, lost / V5C_LOST))
+        spare = min(1.0, max(0.0, (expired - V5C_EXP_LO) / (V5C_EXP_HI - V5C_EXP_LO)))
+        return V5_T * contested * (1 - spare)
+
     def top_up(self, queue, available, tick, home_in, since_dock):
         """An open order worth adding to a truck that is still waiting for its picking (V5)."""
         ready = tick + home_in + max(0.0, V5_PIPE - since_dock)
@@ -346,7 +386,8 @@ class Fleet:
                 break  # the other trucks claim next tick
             room = self.batch_size    # a truck holds at most 5 claims
             chosen = self.batch(available, tick, home_in)
-            if V5_T and chosen and self.last_rate < V5_T and self.holdoff[truck_id] < V5_T_WAIT:
+            threshold = self.adaptive_t() if V5C else V5_T
+            if threshold and chosen and self.last_rate < threshold and self.holdoff[truck_id] < V5_T_WAIT:
                 self.holdoff[truck_id] += 1
                 self.stats["v5_held"] += 1
                 continue
@@ -356,6 +397,7 @@ class Fleet:
                     actions.append({"type": "claim", "truck": truck_id, "order": order["id"]})
                     available.remove(order)
                     room -= 1
+        self.sent = sum(a["type"] == "claim" for a in actions)
         return actions, leaving
 
     def routes(self, state, trucks, dispatched):
@@ -598,6 +640,8 @@ class Bot:
     def _actions(self, state):
         orders = {o["id"]: o for o in state["orders"]}
         trucks = [t for t in state["trucks"] if t["owner"] == self.me]
+        if V5C_OBS:
+            self.fleet.observe(orders, state["tick"], state.get("rejected", []))
         actions, leaving = self.fleet.actions(trucks, orders, state["tick"])
         dispatched = {a["truck"]: a["stops"] for a in actions if a["type"] == "dispatch"}
         actions += self.fleet.routes(state, trucks, dispatched)
