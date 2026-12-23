@@ -1,24 +1,32 @@
-"""Grocery Bot v2 AI: runs the whole fleet (every truck and every shop robot).
+"""Grocery Bot v2 AI (v6): runs the whole fleet (every truck and every shop robot).
 
-  grocerybot benchmark --seeds 1-5 --compare before
+  ./ranked.sh                          ranked with match log (play_logged.py)
+  python3 benchmark.py --bot ai.py ...
 
 Input/output: one JSON object per line on stdin/stdout. Diagnostics go to stderr.
 Standard library only.
 
 How it plays, each tick:
-  1. Trucks (Fleet): a truck that is docked and empty, or nearly home, claims a batch of
-     open orders. Batches maximise expected points per tick, counting picking time,
-     driving time, lateness and the end of the match. A truck leaves when its whole
-     queue is loaded, with the stop order that earns the most.
-  2. Robots (Shop): the items every truck still needs are split into trips of up to
-     three nearby shelves, and each trip goes to the closest free robot. Robots pick for
-     a returning truck too, and wait at its bay.
+  1. Trucks (Fleet, new in v6): every truck that may claim (docked or returning, with room) is
+     planned together. A truck's plan is worth its expected points minus LAMBDA points per tick
+     of truck time until it is home again (plus TRIP_COST for loading). Greedily, over the whole
+     board, the order that raises some plan the most goes to that truck at its best place in the
+     route: extra driving time on the roads, delay and lateness for the orders it already holds,
+     and the end of the match all count. New orders are weighed the tick they appear.
+     An empty truck that is docked or less than AHEAD ticks from home always takes the best order
+     it can still deliver (no threshold), so robots pick before it docks.
+     A loaded truck tops up while it waits, and leaves when it is full or when no order is worth
+     adding, with the stop order that earns the most.
+  2. Robots (Shop, as v4): the items every truck still needs are split into trips of up to
+     three nearby shelves, and each trip goes to the closest free robot. Robots start picking
+     for a returning truck JIT ticks before it docks, and wait at its bay.
   3. Movement: robots step in priority order and push lower-priority robots out of the
      way, so they do not deadlock in the aisles.
-
   4. Routes: every truck gets the fastest path to its next stop or home, counting speed
      limits, traffic, rush hour, closures, lights and crossings. Paths are planned again
      when the target, the traffic or the closures change.
+
+Versions: v4 is bots/frozen_v4.py (GB_BOT=v4 in play_logged.py); v6 is also kept as bots/v6.py.
 """
 from collections import Counter, deque
 from itertools import permutations
@@ -38,48 +46,19 @@ FAR = 10 ** 6
 
 # Tuning knobs, in ticks unless noted.
 DRIVE_SLACK = float(os.environ.get("GB_DRIVE_SLACK", "1.2"))      # real driving time / free-flow time (traffic, lights, crossings)
-PREP_BASE = 10         # picking and loading time for a batch: base + per item
+PREP_BASE = 10         # picking and loading time for an order: base + per item
 PREP_PER_ITEM = 0.5
-CLAIM_AHEAD = float(os.environ.get("GB_CLAIM_AHEAD", "20"))       # a returning truck claims when it is this close to home
 END_MARGIN = 6         # do not plan deliveries closer than this to the end
-TRIP_COST = float(os.environ.get("GB_TRIP_COST", "10"))         # ticks a stop at the shop really costs (loading, queue at the bay); higher means fuller trucks
-POOL = 24              # most promising open orders considered for a batch
-SEEDS = 8              # how many of those a batch may be built around
-# Strategy F (v4): start picking for a truck only when it is this many ticks from docking (GB_JIT=0 gives v3, picking at claim),
-# so robots do not stand at the bay holding items while another truck's items wait.
-JIT = float(os.environ.get("GB_JIT", "14"))
-# Batching: keep adding orders while points per tick of truck time stays above FILL x the best so far (1 = only when it improves).
-FILL = float(os.environ.get("GB_FILL", "1"))
-# v5 experiments (all off = v4). V5: while a truck waits for its picking (parked for at most V5_WINDOW ticks, or on its way home) it keeps
-# claiming a near order when that raises points per tick of truck time and the orders it already holds lose at most V5_LOSS points. The extra
-# order is picked in parallel, so no departure is delayed more than the ticks the truck has been parked.
-V5 = os.environ.get("GB_V5", "0") == "1"
-V5_WINDOW = float(os.environ.get("GB_V5_WINDOW", "3"))
-V5_LOSS = float(os.environ.get("GB_V5_LOSS", "5"))
-V5_GAIN = float(os.environ.get("GB_V5_GAIN", "0"))      # points per tick the extra order must add
-V5_PIPE = float(os.environ.get("GB_V5_PIPE", "12"))     # ticks from parking to departure (measured 12.5)
-# V5_T: do not claim a batch that earns less than T points per tick of truck time, unless the truck has waited V5_T_WAIT ticks (0 = off).
-V5_T = float(os.environ.get("GB_V5_T", "6.6"))     # V5b is the default from 2026-12-22 (ranked test); GB_V5_T=0 plays as v4
-V5_T_WAIT = float(os.environ.get("GB_V5_T_WAIT", "6"))
-# V5c: T follows the board instead of being fixed. Over the last V5C_N ticks it measures how many orders expired unused, how many open orders
-# there are and how many of our claims lost the race. T goes to 0 when many orders go unused and to V5_T when the board is contested.
-# Start bug seen in ranked 2026-12-22 (Oslo, 9 players): an empty docked truck was skipped when the tick's time ran out
-# (only t1-t3 claimed on tick 0), and the threshold held it back because its wait counter went to 0 on every tick
-# without open orders (orders came every 3 ticks and were gone the next), so t3-t5 stood empty until tick 36.
-DOCKFIX = os.environ.get("GB_DOCKFIX", "0") == "1"   # an empty docked truck is never skipped by time or held by the threshold
-V5C = os.environ.get("GB_V5C", "0") == "1"
-V5C_OBS = V5C or os.environ.get("GB_V5C_OBS", "0") == "1"      # measure the signals without acting on them
-V5C_N = int(os.environ.get("GB_V5C_N", "60"))
-V5C_OPEN_HI = float(os.environ.get("GB_V5C_OPEN_HI", "7"))     # open orders per player at or above this: not contested (T = 0)
-V5C_OPEN_LO = float(os.environ.get("GB_V5C_OPEN_LO", "2.5"))   # at or below this: fully contested (T = V5_T)
-V5C_LOST = float(os.environ.get("GB_V5C_LOST", "0.3"))         # share of lost claim races that counts as fully contested
-V5C_EXP_LO = float(os.environ.get("GB_V5C_EXP_LO", "0.1"))     # share of orders that expire unused: below this T is not lowered
-V5C_EXP_HI = float(os.environ.get("GB_V5C_EXP_HI", "0.3"))     # at or above this there is plenty to spare (T = 0)
-THINK_SECONDS = 0.35   # start no new batch or map search after this long in one tick
+TRIP_COST = float(os.environ.get("GB_TRIP_COST", "10"))         # ticks a stop at the shop really costs (loading, queue at the bay)
+JIT = float(os.environ.get("GB_JIT", "14"))   # v4: start picking for a truck only when it is this many ticks from docking
+LAMBDA = float(os.environ.get("GB_V6_LAMBDA", "6"))   # points one tick of truck time is worth: a price, not a threshold
+POOL = int(os.environ.get("GB_V6_POOL", "30"))         # most promising open orders weighed each tick
+AHEAD = float(os.environ.get("GB_V6_AHEAD", "20"))     # an empty returning truck this close to home also always takes the best order
+THINK_SECONDS = 0.35   # start no new map search after this long in one tick
 # Benchmarks set GB_DETERMINISTIC=1: the per-tick limit counts work (new map searches, new routes) instead of
 # wall-clock seconds, so the same bot on the same seed always plays the same match, whatever the machine is doing.
 DETERMINISTIC = os.environ.get("GB_DETERMINISTIC", "0") == "1"
-TREE_BUDGET = int(os.environ.get("GB_TREE_BUDGET", "8"))      # new map searches per tick
+TREE_BUDGET = int(os.environ.get("GB_V6_TREES", "24"))        # new map searches per tick
 ROUTE_BUDGET = int(os.environ.get("GB_ROUTE_BUDGET", "10"))   # new truck routes per tick
 
 
@@ -210,15 +189,8 @@ class Fleet:
         self.traffic = None      # the raw traffic and closures behind the current version
         self.version = 0
         self.batch_size = min(self.rules["truck_capacity"], self.rules["max_claims_per_truck"])
-        self.stats = Counter()   # how often an experiment fired
-        self.docked_at = {}      # truck id -> tick it parked at the shop
-        self.holdoff = Counter() # truck id -> ticks it has waited for a batch above V5_T
-        self.last_rate = 0.0
-        self.events = deque()    # (tick, kind): expired, rival, mine, lost, sent
-        self.prev_open = {}      # open order id -> expires_tick
-        self.sent = 0            # claims sent last tick
-        self.players = max(1, len(start.get("shops", {})))
-        self.me = start["you"]
+        self.stats = Counter()   # how often each decision was taken
+        self.claimed_at = {}     # order id -> tick we claimed it
 
     def deadline(self, order):
         """The deadline tick; for an open order, the one it gets when we claim it."""
@@ -239,16 +211,6 @@ class Fleet:
             points *= 1 + self.rules["rush_bonus_percent"] / 100
         return points
 
-    def trip(self, stops, depart):
-        """(expected points, tick the truck is home again) for stops in this order."""
-        at, tick, total = self.home, depart, 0
-        for order in stops:
-            tick += self.roads.ticks(at, order["node"])
-            total += self.points(order, tick)
-            tick += self.stop_ticks
-            at = order["node"]
-        return total, tick + self.roads.ticks(at, self.home)
-
     def best_order(self, orders, depart):
         def value(stops):
             points, back = self.trip(stops, depart)
@@ -265,146 +227,127 @@ class Fleet:
             return self.roads.path_ticks(truck["route"]) + 1
         return self.roads.ticks(truck["node"], self.home) + 1
 
-    def batch(self, orders, tick, home_in):
-        """The set of orders with the most expected points per tick of truck time."""
-        def rate(stops):
-            items = sum(len(o["items_required"]) for o in stops)
-            depart = tick + max(home_in, PREP_BASE + PREP_PER_ITEM * items)
-            points, back = self.trip(stops, depart)
-            return points / (back - tick - home_in + TRIP_COST)
+    # Driving times: the tree from a, else the tree from b read backwards, else the normal lookup (builds a tree or guesses).
+    def leg(self, a, b):
+        roads = self.roads
+        if a == b:
+            return 0.0
+        mine = roads.known if DETERMINISTIC else roads.trees
+        if a in mine:
+            return roads.ticks(a, b)
+        if b in mine:
+            return roads.ticks(b, a)
+        return roads.ticks(a, b)
 
-        def solo(order):  # one order alone; the drive home is taken to equal the drive out
-            drive = self.roads.ticks(self.home, order["node"])
-            depart = tick + max(home_in, PREP_BASE + PREP_PER_ITEM * len(order["items_required"]))
-            return self.points(order, depart + drive) / (depart + 2 * drive - tick - home_in + 1)
-
-        orders = sorted(orders, key=solo, reverse=True)[:POOL]
-        best, best_rate = [], 0
-        for seed in orders[:SEEDS]:
-            stops, current = [seed], rate([seed])
-            while len(stops) < self.batch_size:
-                options = [stops[:i] + [o] + stops[i:] for o in orders if o not in stops for i in range(len(stops) + 1)]
-                if not options:
-                    break
-                candidate = max(options, key=rate)
-                candidate_rate = rate(candidate)
-                if candidate_rate <= current * FILL:
-                    break
-                stops, current = candidate, max(current, candidate_rate) if FILL < 1 else candidate_rate
-            if current > best_rate:
-                best, best_rate = stops, current
-        self.last_rate = best_rate
-        return best
-
-    def observe(self, orders, tick, rejected):
-        """V5c signals. The state lists open orders and our own claims only, so an order that vanishes before it should expire was taken by a rival."""
-        now_open = {i: o["expires_tick"] for i, o in orders.items() if o["status"] == "open"}
-        for i, expires in self.prev_open.items():
-            if i not in now_open:
-                order = orders.get(i)
-                self.events.append((tick, "mine" if order is not None and order.get("by") == self.me else "expired" if tick >= expires - 1 else "rival"))
-        self.prev_open = now_open
-        self.events.extend((tick, "lost") for r in rejected if "Contested" in r.get("reason", ""))
-        self.events.extend((tick, "sent") for _ in range(self.sent))
-        while self.events and self.events[0][0] <= tick - V5C_N:
-            self.events.popleft()
-
-    def signals(self):
-        """(share of orders that expired unused, share of our claims that lost, open orders) over the last V5C_N ticks."""
-        count = Counter(kind for _, kind in self.events)
-        resolved = count["expired"] + count["rival"] + count["mine"]
-        return (count["expired"] / resolved if resolved >= 5 else 0.0, count["lost"] / count["sent"] if count["sent"] >= 3 else 0.0, len(self.prev_open))
-
-    def adaptive_t(self):
-        expired, lost, open_orders = self.signals()
-        per_player = open_orders / self.players
-        contested = max(min(1.0, max(0.0, (V5C_OPEN_HI - per_player) / (V5C_OPEN_HI - V5C_OPEN_LO))), min(1.0, lost / V5C_LOST))
-        spare = min(1.0, max(0.0, (expired - V5C_EXP_LO) / (V5C_EXP_HI - V5C_EXP_LO)))
-        return V5_T * contested * (1 - spare)
-
-    def top_up(self, queue, available, tick, home_in, since_dock):
-        """An open order worth adding to a truck that is still waiting for its picking (V5)."""
-        ready = tick + home_in + max(0.0, V5_PIPE - since_dock)
-        stops = list(self.best_order(queue, ready))
-        before, back = self.trip(stops, ready)
-        rate = before / (back - tick - home_in + TRIP_COST)
-        near = sorted(available, key=lambda o: self.roads.ticks(stops[-1]["node"], o["node"]))[:6]
-        delay = since_dock if home_in == 0 else 0     # a parked truck leaves later by the ticks it has already stood
-        best, best_rate = None, rate + V5_GAIN
-        for order in near:
-            for i in range(len(stops) + 1):
-                new = stops[:i] + [order] + stops[i:]
-                points, back = self.trip(new, ready + delay)
-                if sum(self.points(o, self._arrival(new, o, ready + delay)) for o in stops) < before - V5_LOSS:
-                    continue
-                value = points / (back - tick - home_in + TRIP_COST)
-                if value > best_rate:
-                    best, best_rate = order, value
-        return best
-
-    def _arrival(self, stops, target, depart):
-        at, tick = self.home, depart
+    def trip(self, stops, depart):
+        at, tick, total = self.home, depart, 0
         for order in stops:
-            tick += self.roads.ticks(at, order["node"])
-            if order is target:
-                return tick
+            tick += self.leg(at, order["node"])
+            total += self.points(order, tick)
             tick += self.stop_ticks
             at = order["node"]
+        return total, tick + self.leg(at, self.home)
+
+    def value(self, seq, depart, tick):
+        if not seq:
+            return 0.0
+        points, back = self.trip(seq, depart)
+        return points - LAMBDA * (back - tick + TRIP_COST)
+
+    def ready(self, order, tick, home_in):
+        """Estimated tick this order is loaded."""
+        if order.get("ready_at_tick") is not None:
+            return order["ready_at_tick"]
+        start = self.claimed_at.get(order["id"], tick)
+        if home_in > JIT:            # robots start picking for a returning truck JIT ticks before it docks
+            start = max(start, tick + home_in - JIT)
+        return max(tick + 1, start + PREP_BASE + PREP_PER_ITEM * len(order["items_required"]))
+
+    def best_insert(self, plan, order, tick):
+        """(gain, new sequence, new departure) for adding order to plan at its best place."""
+        depart = max(plan["depart"], self.ready(order, tick, plan["home_in"]))
+        seq, best = plan["seq"], None
+        for i in range(len(seq) + 1):
+            new = seq[:i] + [order] + seq[i:]
+            v = self.value(new, depart, tick)
+            if best is None or v > best[0]:
+                best = (v, new)
+        return best[0] - plan["value"], best[1], depart
 
     def actions(self, trucks, orders, tick):
         actions, leaving = [], set()
-        self.roads.ticks(self.home, self.home)  # the map search from home is always needed
-        self.roads.stop_at = time.perf_counter() + THINK_SECONDS
-        self.roads.built = self.roads.routed_now = 0
+        roads = self.roads
+        roads.ticks(self.home, self.home)
+        roads.stop_at = time.perf_counter() + THINK_SECONDS
+        roads.built = roads.routed_now = 0
         available = [o for o in orders.values() if o["status"] == "open"]
-        waiting = []
+
+        # Most promising orders first (one order alone from home), and search trees from their addresses.
+        def solo(order):
+            drive = self.leg(self.home, order["node"])
+            return self.points(order, tick + PREP_BASE + drive) - LAMBDA * (2 * drive + PREP_BASE + TRIP_COST)
+        pool = [o for o in sorted(available, key=solo, reverse=True)[:POOL] if self.points(o, tick + PREP_BASE + self.leg(self.home, o["node"])) > 0]
+        for order in pool:
+            if roads.out_of_time():
+                break
+            roads.ticks(order["node"], order["node"])
+
+        plans, loaded = {}, {}
         for truck in trucks:
-            queue = [orders[o] for o in truck["queue"] if o in orders]
-            if truck["status"] == "docked":
-                self.docked_at.setdefault(truck["id"], tick)
-            else:
-                self.docked_at.pop(truck["id"], None)
-            if V5 and queue and len(truck["queue"]) + len(truck.get("cargo", ())) < self.batch_size and not self.roads.out_of_time():
-                since = tick - self.docked_at.get(truck["id"], tick)
-                waiting_for_picking = truck["status"] == "docked" and since <= V5_WINDOW and not all(
-                    o["ready_at_tick"] is not None and o["ready_at_tick"] <= tick for o in queue)
-                if waiting_for_picking or truck["status"] == "returning":
-                    self.stats["v5_looked"] += 1
-                    extra = self.top_up(queue, available, tick, 0 if truck["status"] == "docked" else self.home_in(truck, tick) or 0, since)
-                    if extra:
-                        actions.append({"type": "claim", "truck": truck["id"], "order": extra["id"]})
-                        available.remove(extra)
-                        self.stats["v5_added"] += 1
-                        continue
-            if truck["status"] == "docked" and queue:
-                if all(o["ready_at_tick"] is not None and o["ready_at_tick"] <= tick for o in queue):
-                    stops = self.best_order(queue[:self.batch_size], tick)
-                    actions.append({"type": "dispatch", "truck": truck["id"], "stops": [o["id"] for o in stops]})
-                    leaving.add(truck["id"])
-            elif not queue:
-                home_in = self.home_in(truck, tick)
-                if home_in is not None and home_in <= CLAIM_AHEAD:
-                    waiting.append((home_in, truck["id"]))
-        for home_in, truck_id in sorted(waiting):
-            docked = DOCKFIX and home_in == 0
-            if self.roads.out_of_time() and not docked:
-                break  # the other trucks claim next tick (an empty docked truck still claims, from rough driving times)
-            room = self.batch_size    # a truck holds at most 5 claims
-            chosen = self.batch(available, tick, home_in)
-            threshold = self.adaptive_t() if V5C else V5_T
-            if threshold and chosen and self.last_rate < threshold and self.holdoff[truck_id] < V5_T_WAIT and not docked:
-                self.holdoff[truck_id] += 1
-                self.stats["v5_held"] += 1
+            home_in = self.home_in(truck, tick)
+            if home_in is None:
                 continue
-            if chosen or not DOCKFIX:   # a tick without orders does not restart the wait
-                self.holdoff[truck_id] = 0
-            for order in chosen:
-                if room > 0:
-                    actions.append({"type": "claim", "truck": truck_id, "order": order["id"]})
-                    available.remove(order)
-                    room -= 1
+            queue = [orders[o] for o in truck["queue"] if o in orders]
+            room = self.batch_size - len(truck["queue"]) - len(truck.get("cargo", ()))
+            docked = truck["status"] == "docked"
+            if docked and queue and all(o["ready_at_tick"] is not None and o["ready_at_tick"] <= tick for o in queue):
+                loaded[truck["id"]] = queue
+            if room <= 0:
+                continue
+            depart = max([tick + home_in] + [self.ready(o, tick, home_in) for o in queue])
+            seq = list(self.best_order(queue, depart)) if queue else []
+            plans[truck["id"]] = {"seq": seq, "depart": depart, "home_in": home_in, "room": room, "docked": docked,
+                                  "value": self.value(seq, depart, tick), "new": []}
+
+        # Greedy over every (truck, order) pair; only the plan that changed is evaluated again.
+        gains = {(t, o["id"]): self.best_insert(p, o, tick) for t, p in plans.items() for o in pool}
+        taken = set()
+        while gains:
+            (t, oid), (gain, seq, depart) = max(gains.items(), key=lambda kv: kv[1][0])
+            if gain <= 0:
+                break
+            self._take(plans[t], t, oid, seq, depart, tick, taken, actions)
+            gains = {k: v for k, v in gains.items() if k[1] != oid and plans[k[0]]["room"] > 0}
+            for o in pool:
+                if (t, o["id"]) in gains:
+                    gains[(t, o["id"])] = self.best_insert(plans[t], o, tick)
+        # An empty truck that is docked, or less than AHEAD ticks from home, always takes the best order there is (nearest home first).
+        for t, plan in sorted(plans.items(), key=lambda kv: kv[1]["home_in"]):
+            if not plan["seq"] and (plan["docked"] or plan["home_in"] <= AHEAD):
+                options = [(self.best_insert(plan, o, tick), o["id"]) for o in pool if o["id"] not in taken]
+                if options:
+                    (gain, seq, depart), oid = max(options, key=lambda x: x[0][0])
+                    self._take(plan, t, oid, seq, depart, tick, taken, actions)
+                    self.stats["v6_forced"] += 1
+        # A loaded truck leaves when it is full or when nothing was worth adding this tick.
+        for t, queue in loaded.items():
+            plan = plans.get(t)
+            if plan is None or not plan["new"]:
+                stops = self.best_order(queue[:self.batch_size], tick)
+                actions.append({"type": "dispatch", "truck": t, "stops": [o["id"] for o in stops]})
+                leaving.add(t)
+                self.stats["v6_full" if plan is None else "v6_left"] += 1
         self.sent = sum(a["type"] == "claim" for a in actions)
         return actions, leaving
+
+    def _take(self, plan, truck_id, order_id, seq, depart, tick, taken, actions):
+        plan.update(seq=seq, depart=depart, value=self.value(seq, depart, tick), room=plan["room"] - 1)
+        plan["new"].append(order_id)
+        taken.add(order_id)
+        self.claimed_at[order_id] = tick
+        actions.append({"type": "claim", "truck": truck_id, "order": order_id})
+        self.stats["v6_claims"] += 1
+
 
     def routes(self, state, trucks, dispatched):
         """`route` actions for trucks whose target, traffic or closures changed."""
@@ -646,8 +589,6 @@ class Bot:
     def _actions(self, state):
         orders = {o["id"]: o for o in state["orders"]}
         trucks = [t for t in state["trucks"] if t["owner"] == self.me]
-        if V5C_OBS:
-            self.fleet.observe(orders, state["tick"], state.get("rejected", []))
         actions, leaving = self.fleet.actions(trucks, orders, state["tick"])
         dispatched = {a["truck"]: a["stops"] for a in actions if a["type"] == "dispatch"}
         actions += self.fleet.routes(state, trucks, dispatched)

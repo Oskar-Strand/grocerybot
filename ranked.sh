@@ -1,6 +1,6 @@
 #!/bin/bash
 # Starter ranked med tokenet fra .env. Tokenet skrives aldri ut.
-#   ./ranked.sh                  starter v6 (bots/v6.py) med kamplogg (play_logged.py)
+#   ./ranked.sh                  starter v6 (ai.py) med kamplogg (play_logged.py)
 #   GB_BOT=v4 ./ranked.sh        reserve: v4 (bots/frozen_v4.py)
 cd "$(dirname "$0")" || exit 1
 export PATH="$HOME/.local/bin:$PATH"

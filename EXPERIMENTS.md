@@ -107,7 +107,28 @@ Alle tall er fra R4: 9 spillere, oss og 8 raske, kalibrerte rivaler (`bots/fast_
   - en ny tilkobling gjennom play_logged.py, med match_start på nytt og en linje som ikke er JSON. Testen sjekker også at versjonen står i loggen.
 - `play_logged.py` kjører v6 som standard. `GB_BOT=v4` gir v4 (`bots/frozen_v4.py`) som reserve.
 - Kamploggen får `"bot": "v6"` i match_start.
-- ai.py er uendret (V5b).
+- ai.py var uendret (V5b) fram til 2026-12-23. Da ble ai.py v6, som én fil med v4 sin ruting og plukking og v6 sin claim-logikk. Den er sjekket mot bots/v6.py: samme handlinger i hver tick i Oslo 1, Kongsberg 2, Bergen 3 og Trondheim 21. V5b ligger i bots/frozen_v5b.py.
+
+**Hvorfor v6 prøver så få nye ordrer i samme tick.** Analysen er fra Oslo, seeds 1–8, med v6 slik den er tagget.
+- Det kommer 1 567 nye ordrer per kamp, og v6 prøver 10 % av dem i samme tick. Snittet over de 6 byene er ca. 20 %.
+- Vi leverer 172 av 1 567 ordrer (11 %). Med 9 spillere tilsvarer det omtrent vår del av kapasiteten.
+- «Nær» betyr under 13 tick fra butikken vår, som er snittet for ordrene vi prøver.
+
+| grunn (andel av nye ordrer) | langt | nær | ble våre senere (langt / nær) |
+|---|---|---|---|
+| ingen ledig plass: ingen bil kan claime | 32,6 % | 6,9 % | 1 % / 16 % |
+| ingen ledig plass: plassen gikk til bedre ordrer | 1,3 % | 0,6 % | 8 % / 7 % |
+| for langt unna: kjøringen koster mer enn ordren gir | 33,3 % | 1,6 % | 3 % / 11 % |
+| for langt unna: rekkes ikke | 4,9 % | 0,6 % | 0 % / 0 % |
+| dårlig verdi (tom bil, lastet bil venter, bil på vei hjem) | 1,8 % | 1,6 % | 5 % / 20 % |
+| annen grunn (utenfor de 30 beste) | 4,4 % | 0 % | 0 % |
+| prøvd i samme tick | 4,8 % | 5,4 % | 61 % / 83 % |
+
+Funn:
+- **Langt unna (70 %):** de fleste ordrene vi ikke prøver, ligger langt unna og blir nesten aldri våre. Det er riktig å la dem gå.
+- **Nær, men ingen ledig bil (871 ordrer, ca. 109 per kamp):** dette er den eneste store gruppen som lønner seg å se på. Når vi prøver på en nær ordre, vinner vi 83 %. Når ingen bil kan claime, blir bare 16 % av dem våre senere.
+
+Forslaget, som ikke er bygget, er en reservebil: en lastet bil venter noen tick på nære ordrer når ingen andre biler kan claime snart.
 
 ### Feilen i starten, og raske rivaler i simulatoren (2026-12-22 kveld)
 

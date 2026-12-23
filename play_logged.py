@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kjører ranked-boten med kamplogg (ranklog.py). Standard er v6 (bots/v6.py); v4 ligger klar som reserve.
+"""Kjører ranked-boten med kamplogg (ranklog.py). Standard er v6 (ai.py, samme bot som bots/v6.py); v4 ligger klar som reserve.
 
     grocerybot ranked -- python3 -u play_logged.py          (./ranked.sh gjør dette)
     GB_BOT=v4 ./ranked.sh                                   reserve: v4 (bots/frozen_v4.py)
@@ -19,7 +19,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-BOTS = {"v6": "bots/v6.py", "v4": "bots/frozen_v4.py"}
+BOTS = {"v6": "ai.py", "v4": "bots/frozen_v4.py"}
 VERSION = os.environ.get("GB_BOT", "v6")
 if VERSION not in BOTS:
     print(f"play_logged: ukjent GB_BOT={VERSION!r}, bruker v6", file=sys.stderr, flush=True)
